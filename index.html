@@ -3784,9 +3784,10 @@ function alzakCargarDatosPrincipal(url, callback) {
 
           // Reconstruir P[] desde DATA actualizado
 
-          if (typeof buildPFromDATA === 'function') buildPFromDATA();
-
           cargados.push('Extractos: ' + concData.length);
+          // Meses nuevos del GAS (p. ej. septiembre) entran por alzakConstruirPDesdeConc,
+          // que agrega a P[] solo lo que cuadra y refresca el selector de período.
+          setTimeout(function(){ try { alzakCargarConcGAS(); } catch(e) { console.error('conc GAS:', e); } }, 300);
 
         } catch(concErr) { console.warn('Error procesando conciliación:', concErr); }
 
@@ -20845,7 +20846,7 @@ var P=[];
 
 // ── Puente: construir P[] desde DATA hardcodeado ──────────────
 
-(function buildPFromDATA() {
+function buildPFromDATA() {
 
   // Foundation no usa DATA hardcodeado de GROUP — su conciliación viene del GAS
   if (typeof ALZAK_ORG_ACTIVA !== 'undefined' && ALZAK_ORG_ACTIVA === 'FOUNDATION') return;
@@ -21012,7 +21013,8 @@ var P=[];
 
   }
 
-})();
+}
+buildPFromDATA();
 
 // ── Conciliación desde Drive (GAS _conciliacion) ──────────────
 
@@ -31313,7 +31315,7 @@ function cerrarDIAN() {
 
 <script>
 // ── Indicador de última sincronización ──────────────────────────
-var ALZAK_BUILD = 'v29sep-1715';
+var ALZAK_BUILD = 'v21oct-0900';
 
 function alzakActualizarIndicadorSync() {
   var el = document.getElementById('sync-indicator');

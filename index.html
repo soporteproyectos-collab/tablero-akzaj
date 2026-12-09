@@ -1044,6 +1044,7 @@ body[data-org="FOUNDATION"] #dash-fa-bloque {
 <div id="cartera-alerta" style="display:none;margin-top:12px"></div>
 
 <div id="dash-fact-kpis" style="display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin-top:12px"></div>
+<div id="dash-fact-kpis-op" style="display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin-top:8px"></div>
 
 <div id="dash-fact-barras-mes" style="margin-top:14px"></div>
 <div id="dash-fact-barras-op-wrap" style="margin-top:14px;border-top:1px dashed #0C447C33;padding-top:10px">
@@ -11457,6 +11458,35 @@ function renderCarteraHome() {
 
     '<div class="ind"><div class="ind-l">% Recaudo</div><div class="ind-v '+(pct>70?'tg':pct>30?'tw':'tr')+'">'+pct+'%</div><div style="height:4px;background:#e0ddd8;border-radius:2px;overflow:hidden;margin-top:5px"><div style="height:100%;background:'+(pct>70?'#1D9E75':pct>30?'#EF9F27':'#E24B4A')+';border-radius:2px;width:'+pct+'%"></div></div></div>';
 
+  // ── Fila OPERATIVA: mismos indicadores sin los clientes excluidos (Abi Corporación, Sancam) ──
+  var kpOp = g('dash-fact-kpis-op');
+  if (kpOp) {
+    var _esFOp = (typeof ALZAK_ORG_ACTIVA!=='undefined' && ALZAK_ORG_ACTIVA==='FOUNDATION');
+    if (_esFOp) { kpOp.innerHTML=''; kpOp.style.display='none'; }
+    else {
+      var fOp  = _factFil.filter(function(f){ return !factEsClienteExcluido(f); });
+      var fExc = _factFil.filter(function(f){ return  factEsClienteExcluido(f); });
+      var oB = fOp.reduce(function(a,f){return a+(f.bruto||0);},0);
+      var oI = fOp.reduce(function(a,f){return a+(f.iva||0);},0);
+      var oR = fOp.reduce(function(a,f){return a+(f.retefuente||0);},0);
+      var oV = fOp.reduce(function(a,f){return a+(f.reteiva||0);},0);
+      var oN = oB + oI - oR - oV;
+      var oC = fOp.filter(function(f){return f.pagada;}).reduce(function(a,f){return a+(f.bruto||0);},0);
+      var oP = oB ? Math.round(oC/oB*100) : 0;
+      var eB = fExc.reduce(function(a,f){return a+(f.bruto||0);},0);
+      var eL = FACT_CLIENTES_EXCLUIR.map(function(k){return k.charAt(0)+k.slice(1).toLowerCase();}).join(' / ');
+      var sO = 'border:1.5px solid #0C447C33;background:#EBF3FB';
+      kpOp.style.display='grid';
+      kpOp.innerHTML=
+        '<div class="ind" style="'+sO+'"><div class="ind-l" style="color:#0C447C">Base gravable operativa</div><div class="ind-v" style="color:#0C447C;font-weight:700">'+F(oB)+'</div><div class="ind-s">Sin '+eL+' · −'+F(eB)+' ('+fExc.length+' fact.)</div></div>'+
+        '<div class="ind" style="'+sO+'"><div class="ind-l" style="color:#0F6E56">IVA operativo 19%</div><div class="ind-v" style="color:#0F6E56;font-weight:700">+'+F(oI)+'</div><div class="ind-s">Sin '+eL+'</div></div>'+
+        '<div class="ind" style="'+sO+'"><div class="ind-l" style="color:#854F0B">Rte. fuente 11% op.</div><div class="ind-v" style="color:#854F0B;font-weight:700">−'+F(oR)+'</div><div class="ind-s">Sin '+eL+'</div></div>'+
+        '<div class="ind" style="'+sO+'"><div class="ind-l" style="color:#3C3489">Rte. IVA 15% op.</div><div class="ind-v" style="color:#3C3489;font-weight:700">−'+F(oV)+'</div><div class="ind-s">Sin '+eL+'</div></div>'+
+        '<div class="ind" style="'+sO+';border-width:2px"><div class="ind-l" style="color:#993C1D">Total a recibir op.</div><div class="ind-v" style="color:#993C1D;font-weight:700">'+F(oN)+'</div><div class="ind-s">Neto después retenciones</div></div>'+
+        '<div class="ind" style="'+sO+'"><div class="ind-l">% Recaudo op.</div><div class="ind-v '+(oP>70?'tg':oP>30?'tw':'tr')+'">'+oP+'%</div><div style="height:4px;background:#e0ddd8;border-radius:2px;overflow:hidden;margin-top:5px"><div style="height:100%;width:'+oP+'%;background:#1D9E75"></div></div></div>';
+    }
+  }
+
   // Barras mes a mes
 
   renderFactBarrasMes(FACTURAS, 'dash-fact-barras-mes');
@@ -11467,7 +11497,7 @@ function renderCarteraHome() {
     if (esF) { if (wrap) wrap.style.display='none'; return; }
     if (wrap) wrap.style.display='';
     var lst = FACTURAS.filter(function(f){ return !factEsClienteExcluido(f); });
-    var exc = FACTURAS.filter(function(f){ return  factEsClienteExcluido(f); });
+    var exc = FACTURAS.filter(function(f){ return factEsClienteExcluido(f) && String(f.fecha_raw||f.fecha||'').indexOf('2026')>=0; });
     var vExc = exc.reduce(function(a,f){ return a+(f.bruto||0); },0);
     if (tit) tit.textContent = 'Facturación operativa · sin ' + FACT_CLIENTES_EXCLUIR.map(function(k){return k.charAt(0)+k.slice(1).toLowerCase();}).join(' / ') + ' (−' + F(vExc) + ' · ' + exc.length + ' fact.)';
     renderFactBarrasMes(lst, 'dash-fact-barras-op');
@@ -31382,7 +31412,7 @@ function cerrarDIAN() {
 
 <script>
 // ── Indicador de última sincronización ──────────────────────────
-var ALZAK_BUILD = 'v09dic-1330';
+var ALZAK_BUILD = 'v09dic-1400';
 
 
 function alzakActualizarIndicadorSync() {

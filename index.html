@@ -3444,9 +3444,10 @@ function alzakCargarDatosPrincipal(url, callback) {
 
               iva:         iva,
 
-              retefuente:  rete,
+              retefuente:  Math.round(bruto * FACT_RTE_FUENTE_PCT),
+              retefuente_sheet: rete,
 
-              reteiva:     Math.round(iva * 0.15),
+              reteiva:     Math.round(iva * FACT_RTE_IVA_PCT),
 
               total:       total,
 
@@ -8625,7 +8626,7 @@ function renderFacturas() {
     '<div class="met"><div class="met-l" style="color:#888">' + (esFund ? 'Total facturado' : 'Base gravable') + '</div><div class="met-v tb">' + F(totalBruto) + '</div><div class="met-s">' + factVenta.length + ' facturas emitidas</div></div>' +
     (function(){
       if (esFund || typeof factEsClienteExcluido !== 'function') return '';
-      var exc = factVenta.filter(function(f){ return factEsClienteExcluido(f.cliente); });
+      var exc = factVenta.filter(function(f){ return factEsClienteExcluido(f); });
       if (!exc.length) return '';
       var vExc = exc.reduce(function(a,f){ return a+(f.bruto||0); }, 0);
       return '<div class="met" style="border:1.5px solid #0C447C33;background:#EBF3FB"><div class="met-l" style="color:#0C447C">Base gravable operativa</div><div class="met-v" style="color:#0C447C;font-weight:700">' + F(totalBruto - vExc) + '</div><div class="met-s">Sin ' + FACT_CLIENTES_EXCLUIR.map(function(k){ return k.charAt(0)+k.slice(1).toLowerCase(); }).join(' / ') + ' · −' + F(vExc) + ' (' + exc.length + ' fact.)</div></div>';
@@ -9620,7 +9621,7 @@ function procesarFilasFactura(rows) {
 
       ciudad:'', tel:'', fecha:fecha, vence:vence, descripcion:conc, oc:'', observacion:'',
 
-      bruto:bruto||total, iva:iva, retefuente:rete, reteiva:reteiva_raw||Math.round((iva||0)*0.15), total:total,
+      bruto:bruto||total, iva:iva, retefuente:Math.round((bruto||total)*FACT_RTE_FUENTE_PCT), retefuente_sheet:rete, reteiva:Math.round((iva||0)*FACT_RTE_IVA_PCT), total:total,
 
       pagada:est==='pagada'||est==='cobrada'||est==='si'||est==='sí', fecha_pago:null};
 
@@ -10732,7 +10733,7 @@ function facturaCSVSeleccionado(input) {
 
           ciudad:'', tel:'', fecha:fecha, vence:vence, descripcion:conc, oc:'', observacion:'',
 
-          bruto:bruto||total, iva:iva, retefuente:rete, reteiva:Math.round((iva||0)*0.15), total:total,
+          bruto:bruto||total, iva:iva, retefuente:Math.round((bruto||total)*FACT_RTE_FUENTE_PCT), retefuente_sheet:rete, reteiva:Math.round((iva||0)*FACT_RTE_IVA_PCT), total:total,
 
           pagada:est==='pagada'||est==='cobrada'||est==='si'||est==='sí', fecha_pago:null };
 
@@ -31322,15 +31323,22 @@ function cerrarDIAN() {
 
 <script>
 // ── Indicador de última sincronización ──────────────────────────
-var ALZAK_BUILD = 'v09dic-1200';
+var ALZAK_BUILD = 'v09dic-1230';
 
 // ── Facturación: clientes cuya facturación se muestra APARTE (no es venta operativa de ALZAK).
 // Cualquier fragmento del nombre sirve (sin tildes, sin importar mayúsculas). Agregar aquí nuevos casos.
 var FACT_CLIENTES_EXCLUIR = ['ABI CORPORACION', 'SANCAM'];
-function factEsClienteExcluido(nombre) {
-  var n = String(nombre||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase();
+function factEsClienteExcluido(f) {
+  // Acepta el objeto factura (busca en cliente, NIT y concepto) o un nombre suelto
+  var s = (f && typeof f === 'object') ? [f.cliente, f.nit, f.descripcion, f.concepto].join(' ') : String(f||'');
+  var n = s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9 ]/g,' ');
   return FACT_CLIENTES_EXCLUIR.some(function(k){ return n.indexOf(k) >= 0; });
 }
+
+// ── Retenciones: SIEMPRE calculadas sobre cada factura (norma fija para servicios profesionales).
+// La columna Retefuente del Sheet NO se usa para los totales — traía valores que no eran retención.
+var FACT_RTE_FUENTE_PCT = 0.11;   // 11% de la base gravable
+var FACT_RTE_IVA_PCT    = 0.15;   // 15% del IVA facturado
 
 function alzakActualizarIndicadorSync() {
   var el = document.getElementById('sync-indicator');

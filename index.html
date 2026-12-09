@@ -23335,7 +23335,13 @@ function fcActualizar() {
 
   var anio = 2026;
 
-  var hoy  = new Date().getMonth();
+  // ── HORIZONTE: 12 meses de 2026 + FC_MESES_EXTRA del año siguiente (ene–mar 2027).
+  // Las facturas de nov–dic con vencimiento a 60–90 días caen en 2027: antes quedaban fuera.
+  var FC_MESES_EXTRA = 3, NM = 12 + FC_MESES_EXTRA;
+  var MNC_H = MNC.slice(); for (var _x=0; _x<FC_MESES_EXTRA; _x++) MNC_H.push(MNC[_x] + " '" + String(anio+1).slice(-2));
+  var MN_H  = MN.slice();  for (var _y=0; _y<FC_MESES_EXTRA; _y++) MN_H.push(MN[_y] + ' ' + (anio+1));
+  function fcIdx(a, m){ var i = (a - anio)*12 + m; return (i >= 0 && i < NM) ? i : -1; }
+  var hoy  = (new Date().getFullYear() === anio) ? new Date().getMonth() : fcIdx(new Date().getFullYear(), new Date().getMonth());
 
   // ── Tiempos de pago por cliente (días) ───────────────
 
@@ -23363,23 +23369,23 @@ function fcActualizar() {
 
   // ── Arrays por mes ───────────────────────────────────
 
-  var ingReal      = new Array(12).fill(0); // facturado (mes emisión)
+  var ingReal      = new Array(NM).fill(0); // facturado (mes emisión)
 
-  var ingPag       = new Array(12).fill(0); // pagado confirmado (mes emisión)
+  var ingPag       = new Array(NM).fill(0); // pagado confirmado (mes emisión)
 
-  var ingVenc      = new Array(12).fill(0); // vencido sin cobrar (mes de vencimiento)
+  var ingVenc      = new Array(NM).fill(0); // vencido sin cobrar (mes de vencimiento)
 
-  var ingCobro     = new Array(12).fill(0); // proyección cobro pendientes (mes vencimiento)
+  var ingCobro     = new Array(NM).fill(0); // proyección cobro pendientes (mes vencimiento)
 
-  var ingProg      = new Array(12).fill(0); // programado
+  var ingProg      = new Array(NM).fill(0); // programado
 
-  var ingProgCobro = new Array(12).fill(0); // cobro estimado programadas
+  var ingProgCobro = new Array(NM).fill(0); // cobro estimado programadas
 
   // Por mes: total esperado y total pagado (para saldo neto)
 
-  var mesEsperado  = new Array(12).fill(0); // total que debía entrar ese mes
+  var mesEsperado  = new Array(NM).fill(0); // total que debía entrar ese mes
 
-  var mesPagado    = new Array(12).fill(0); // lo que efectivamente entró
+  var mesPagado    = new Array(NM).fill(0); // lo que efectivamente entró
 
   // ingPag real desde P[] conciliación bancaria (cuándo entró el dinero al banco)
   if (typeof P !== 'undefined' && P.length) {
@@ -23411,11 +23417,11 @@ function fcActualizar() {
     });
   }
 
-  var detMes       = []; for (var i=0; i<12; i++) detMes.push([]);
+  var detMes       = []; for (var i=0; i<NM; i++) detMes.push([]);
 
   // Detalle contextual por FILA y MES: qué facturas componen cada celda
   var _FCD = { fact:[], pag:[], venc:[], cobro:[], prog:[], progCobro:[] };
-  for (var _k in _FCD) { for (var _i2=0; _i2<12; _i2++) _FCD[_k].push([]); }
+  for (var _k in _FCD) { for (var _i2=0; _i2<NM; _i2++) _FCD[_k].push([]); }
 
   var hoyMs = new Date().getTime();
 
@@ -23464,7 +23470,7 @@ function fcActualizar() {
 
       }
 
-      var venceMes = new Date(venceMs).getMonth();
+      var venceMes = fcIdx(new Date(venceMs).getFullYear(), new Date(venceMs).getMonth());
 
       var venceAnio = new Date(venceMs).getFullYear();
 
@@ -23480,7 +23486,7 @@ function fcActualizar() {
 
         // También suma al mes de vencimiento como "ya cobrado"
 
-        if (venceAnio === anio && venceMes >= 0 && venceMes < 12)
+        if (venceMes >= 0)
 
           mesPagado[venceMes] += _fb2;
 
@@ -23488,7 +23494,7 @@ function fcActualizar() {
 
         // No pagada: proyección va en el mes de vencimiento
 
-        if (venceAnio === anio && venceMes >= 0 && venceMes < 12) {
+        if (venceMes >= 0) {
 
           ingCobro[venceMes] += _fb2;
 
@@ -23500,7 +23506,7 @@ function fcActualizar() {
 
       // Lo esperado va en el mes de vencimiento (pagado o no)
 
-      if (venceAnio === anio && venceMes >= 0 && venceMes < 12)
+      if (venceMes >= 0)
 
         mesEsperado[venceMes] += _fb2;
 
@@ -23516,7 +23522,7 @@ function fcActualizar() {
       // Clasificación por fila para el detalle contextual (fila + mes)
       _FCD.fact[m].push(_det);                                     // emitidas en m
       if (f.pagada) _FCD.pag[m].push(_det);                        // pagadas, emitidas en m
-      if (venceAnio === anio && venceMes >= 0 && venceMes < 12) {
+      if (venceMes >= 0) {
         _FCD.cobro[venceMes].push(_det);                           // cobro esperado/real en venceMes
         if (!f.pagada && vencida) _FCD.venc[venceMes].push(_det);  // vencidas en venceMes
       }
@@ -23533,8 +23539,9 @@ function fcActualizar() {
 
     fpCargarDatos().forEach(function(r) {
 
-      for (var m=0; m<12; m++) {
+      for (var m=0; m<NM; m++) {
 
+        if (m >= 12) continue;  // programadas solo tienen m1..m12
         var v = parseFloat(r['m'+(m+1)]||0);
 
         if (!v) continue;
@@ -23551,11 +23558,11 @@ function fcActualizar() {
 
         var dias2 = diasPagoCliente(r.cliente||'');
 
-        var cobMs2 = new Date(fMs2 + dias2*86400000).getMonth();
+        var cobMs2 = fcIdx(new Date(fMs2 + dias2*86400000).getFullYear(), new Date(fMs2 + dias2*86400000).getMonth());
 
         var cobA2  = new Date(fMs2 + dias2*86400000).getFullYear();
 
-        if (cobA2 === anio && cobMs2 >= 0 && cobMs2 < 12)
+        if (cobMs2 >= 0)
 
           ingProgCobro[cobMs2] += v;
 
@@ -23566,7 +23573,7 @@ function fcActualizar() {
           vence: '', diasPago: dias2
         };
         _FCD.prog[m].push(_dp2);
-        if (cobA2 === anio && cobMs2 >= 0 && cobMs2 < 12) _FCD.progCobro[cobMs2].push(_dp2);
+        if (cobMs2 >= 0) _FCD.progCobro[cobMs2].push(_dp2);
 
       }
 
@@ -23576,13 +23583,13 @@ function fcActualizar() {
 
   // Exponer datasets para el panel de detalle contextual
   window._FC_DET = _FCD;
-  window._FC_MN  = MN;
+  window._FC_MN  = MN_H;
 
   // ── Egresos ───────────────────────────────────────────
 
-  var egr = new Array(12).fill(0);
-  var egrProgramado = new Array(12).fill(0);  // Estado = "Programado" (por pagar)
-  var egrEjecutado = new Array(12).fill(0);   // ya pagado
+  var egr = new Array(NM).fill(0);
+  var egrProgramado = new Array(NM).fill(0);  // Estado = "Programado" (por pagar)
+  var egrEjecutado = new Array(NM).fill(0);   // ya pagado
 
   if (typeof GASTOS_DATA !== 'undefined') {
 
@@ -23605,11 +23612,11 @@ function fcActualizar() {
 
       var dp = (r['Fecha']||'').split('/');
 
-      if (dp.length < 3 || parseInt(dp[2]) !== anio) return;
+      if (dp.length < 3) return;
 
-      var m = parseInt(dp[1]) - 1;
+      var m = fcIdx(parseInt(dp[2]), parseInt(dp[1]) - 1);
 
-      if (m >= 0 && m < 12) {
+      if (m >= 0) {
         var monto = parseFloat(r['Total_COP']||r['Total ($)']||0);
         var estado = (r['Estado']||'').toLowerCase();
         // Fecha del egreso
@@ -23647,28 +23654,28 @@ function fcActualizar() {
 
   // ── Tabla ─────────────────────────────────────────────
 
-  var html = '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:11px;min-width:900px">';
+  var html = '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:11px;min-width:1120px">';
 
   html += '<thead><tr style="background:#1E3A5F;color:#fff">';
 
   html += '<th style="padding:9px 12px;text-align:left;min-width:200px">Concepto</th>';
 
-  MNC.forEach(function(m,i) {
+  MNC_H.forEach(function(m,i) {
 
-    html += '<th style="padding:9px 6px;text-align:right;cursor:pointer;'+(i===hoy?'background:#2a5298':'')+'" onclick="fcVerDetalle(\'fact\','+i+')" title="Ver facturación de '+MN[i]+'">'+m+'</th>';
+    html += '<th style="padding:9px 6px;text-align:right;cursor:pointer;'+(i===hoy?'background:#2a5298':'')+'" onclick="fcVerDetalle(\'fact\','+i+')" title="Ver facturación de '+MN_H[i]+'">'+m+'</th>';
 
   });
 
   html += '<th style="padding:9px 8px;text-align:right">Total</th></tr></thead><tbody>';
 
   // hoy = mes actual (0-based)
-  var _mesActualFC = (new Date().getFullYear() === anio) ? new Date().getMonth() : 11;
+  var _mesActualFC = (new Date().getFullYear() === anio) ? new Date().getMonth() : Math.max(0, fcIdx(new Date().getFullYear(), new Date().getMonth()));
 
   // Saldo de apertura de bancos por mes (sant de cada banco desde DATA)
-  var saldoApertura = new Array(12).fill(0);
+  var saldoApertura = new Array(NM).fill(0);
   if (typeof DATA !== 'undefined') {
     var MESES_N_FC = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
-    for (var mIdx = 0; mIdx < 12; mIdx++) {
+    for (var mIdx = 0; mIdx < 12; mIdx++) {  // extractos: solo 2026
       var mesNomFC = MESES_N_FC[mIdx];
       var esEneroFC = mIdx === 0;
       Object.keys(DATA).forEach(function(k){
@@ -23761,7 +23768,7 @@ function fcActualizar() {
 
   var totAcum = 0;
 
-  for (var m=0; m<12; m++) {
+  for (var m=0; m<NM; m++) {
 
     // Caja por entrar = cobro proyectado (pendientes) + cobro estimado programadas
 
@@ -23790,7 +23797,7 @@ function fcActualizar() {
   html += '</tr>';
 
   // Saldo de CIERRE de bancos por mes (sfin) — dato conciliado, infalible
-  var saldoCierreBancos = new Array(12).fill(0);
+  var saldoCierreBancos = new Array(NM).fill(0);
   if (typeof DATA !== 'undefined') {
     var MESES_N_CL = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
     for (var mIdx2 = 0; mIdx2 < 12; mIdx2++) {
@@ -23814,7 +23821,7 @@ function fcActualizar() {
 
   var _liqAcum = 0;
   var _ultLiqReal = 0;
-  for (var m3=0; m3<12; m3++) {
+  for (var m3=0; m3<NM; m3++) {
     var esProyeccion = m3 > _mesActualFC;
 
     var tieneCierreReal = (saldoCierreBancos[m3]||0) !== 0;
@@ -24020,7 +24027,7 @@ function fcVerDetalle(tipo, m) {
 
   var h = '<div style="background:#f8faff;border-left:3px solid #1E3A5F;padding:12px 16px">';
   h += '<div style="font-size:11px;font-weight:700;color:#1E3A5F;margin-bottom:8px">'
-     + (TITULOS[tipo]||'Detalle ') + MN[m] + ' ' + anio
+     + (TITULOS[tipo]||'Detalle ') + (m < 12 ? MN[m] + ' ' + anio : MN[m])
      + ' <span style="font-weight:400;color:#888">· ' + lista.length + ' factura(s) · valores en base gravable</span></div>';
 
   if (!lista.length) {
@@ -31439,7 +31446,7 @@ function cerrarDIAN() {
 
 <script>
 // ── Indicador de última sincronización ──────────────────────────
-var ALZAK_BUILD = 'v09dic-1615';
+var ALZAK_BUILD = 'v09dic-1700';
 
 
 function alzakActualizarIndicadorSync() {

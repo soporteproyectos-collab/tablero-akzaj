@@ -2177,6 +2177,73 @@ var ALLOWED_DOMAINS = [];  // dominio vacío: NADIE entra solo por dominio
 var ALLOWED_DOMAIN  = '';  // debe estar en GOOGLE_ROLES sí o sí
 
 var SESSION_KEY  = 'alzak_session';
+// ══ SEGURIDAD: toda llamada al GAS lleva el token de Google (tk). El GAS lo verifica
+// contra Google y solo responde a correos autorizados. Si el GAS rechaza la sesión,
+// se limpia y se vuelve a pedir el login. Un solo interceptor cubre las 12 llamadas.
+function alzakTokenSesion() {
+  try { if (usuarioActual && usuarioActual.tk) return usuarioActual.tk; } catch(e){}
+  try { var s = JSON.parse(localStorage.getItem(SESSION_KEY)||'null'); return (s && s.tk) || ''; } catch(e){ return ''; }
+}
+function alzakSesionRechazada(msg) {
+  try { localStorage.removeItem(SESSION_KEY); } catch(e){}
+  usuarioActual = null;
+  var ls = document.getElementById('login-screen'); if (ls) ls.style.display = 'flex';
+  var er = document.getElementById('login-error-google');
+  if (er) { er.style.display = 'block'; er.textContent = msg || 'Tu sesión expiró. Vuelve a iniciar sesión con Google.'; }
+}
+(function(){
+  if (typeof window.fetch !== 'function' || window.__alzakFetchWrapped) return;
+  var _fetch = window.fetch.bind(window);
+  function esGAS(u){ return typeof u === 'string' && u.indexOf('script.google.com') >= 0; }
+  window.fetch = function(url, opts) {
+    try {
+      if (esGAS(url)) {
+        var tk = alzakTokenSesion();
+        opts = opts || {};
+        var method = String(opts.method || 'GET').toUpperCase();
+        if (method === 'POST' && typeof opts.body === 'string') {
+          try { var b = JSON.parse(opts.body); if (b && typeof b === 'object' && !b.tk) { b.tk = tk; opts = Object.assign({}, opts, { body: JSON.stringify(b) }); } } catch(e){}
+        } else if (url.indexOf('tk=') < 0) {
+          url += (url.indexOf('?') >= 0 ? '&' : '?') + 'tk=' + encodeURIComponent(tk);
+        }
+        return _fetch(url, opts).then(function(resp){
+          try {
+            var ct = resp.headers && resp.headers.get ? (resp.headers.get('content-type')||'') : '';
+            if (resp.ok && ct.indexOf('json') >= 0) {
+              return resp.clone().json().then(function(j){
+                if (j && j.auth_required) { alzakSesionRechazada(j.error); }
+                return resp;
+              }).catch(function(){ return resp; });
+            }
+          } catch(e){}
+          return resp;
+        });
+      }
+    } catch(e){}
+    return _fetch(url, opts);
+  };
+  window.__alzakFetchWrapped = true;
+})();
+// Renovación silenciosa del token: el ID token de Google dura ~1 h; la sesión del tablero dura el día.
+// Cada 45 min (y al volver a la pestaña) se pide a Google un token nuevo sin mostrar nada al usuario.
+function alzakTokenExp(tk){ try { return JSON.parse(atob(tk.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).exp*1000; } catch(e){ return 0; } }
+function alzakRenovarToken(forzar) {
+  try {
+    if (!usuarioActual || !usuarioActual.google) return;
+    var exp = alzakTokenExp(usuarioActual.tk||'');
+    if (!forzar && exp && exp - Date.now() > 15*60*1000) return;   // aún vale >15 min
+    if (!window.google || !google.accounts || !google.accounts.id) return;
+    google.accounts.id.initialize({ client_id: GOOGLE_CLIENT_ID, auto_select: true, callback: function(r){
+      if (!r || !r.credential) return;
+      usuarioActual.tk = r.credential;
+      try { var s = JSON.parse(localStorage.getItem(SESSION_KEY)||'{}'); s.tk = r.credential; localStorage.setItem(SESSION_KEY, JSON.stringify(s)); } catch(e){}
+    }});
+    google.accounts.id.prompt();
+  } catch(e){}
+}
+setInterval(function(){ alzakRenovarToken(false); }, 45*60*1000);
+document.addEventListener('visibilitychange', function(){ if (!document.hidden) alzakRenovarToken(false); });
+
 // ── Login con Google: Client ID del proyecto OAuth (Google Cloud → Credenciales → Cliente web)
 var GOOGLE_CLIENT_ID = 'PEGAR_CLIENT_ID_AQUI.apps.googleusercontent.com';
 // La sesión de Google dura el DÍA CALENDARIO: al día siguiente vuelve a pedir el botón.
@@ -2286,7 +2353,8 @@ function onGoogleLogin(response) {
 
       avatar: payload.picture || '',
       google: true,
-      dia:    alzakHoyISO()
+      dia:    alzakHoyISO(),
+      tk:     response.credential
 
     };
 
@@ -2490,7 +2558,7 @@ function verificarSesion() {
       // Solo sesiones de Google, del día en curso, de un correo aún autorizado
       if (d && d.google && d.dia === alzakHoyISO() && d.email && GOOGLE_ROLES[d.email]) {
         var ri = GOOGLE_ROLES[d.email];
-        usuarioActual = { user:d.email, pass:'', rol:ri.rol, nombre:ri.nombre||d.nombre, email:d.email, avatar:d.avatar||'', google:true, dia:d.dia };
+        usuarioActual = { user:d.email, pass:'', rol:ri.rol, nombre:ri.nombre||d.nombre, email:d.email, avatar:d.avatar||'', google:true, dia:d.dia, tk:d.tk||'' };
         return true;
       }
       try { localStorage.removeItem(SESSION_KEY); } catch(e2){}
@@ -18150,7 +18218,7 @@ function verificarSesion() {
       // Solo sesiones de Google, del día en curso, de un correo aún autorizado
       if (d && d.google && d.dia === alzakHoyISO() && d.email && GOOGLE_ROLES[d.email]) {
         var ri = GOOGLE_ROLES[d.email];
-        usuarioActual = { user:d.email, pass:'', rol:ri.rol, nombre:ri.nombre||d.nombre, email:d.email, avatar:d.avatar||'', google:true, dia:d.dia };
+        usuarioActual = { user:d.email, pass:'', rol:ri.rol, nombre:ri.nombre||d.nombre, email:d.email, avatar:d.avatar||'', google:true, dia:d.dia, tk:d.tk||'' };
         return true;
       }
       try { localStorage.removeItem(SESSION_KEY); } catch(e2){}
@@ -31371,7 +31439,7 @@ function cerrarDIAN() {
 
 <script>
 // ── Indicador de última sincronización ──────────────────────────
-var ALZAK_BUILD = 'v09dic-1500';
+var ALZAK_BUILD = 'v09dic-1615';
 
 
 function alzakActualizarIndicadorSync() {

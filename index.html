@@ -2245,7 +2245,7 @@ setInterval(function(){ alzakRenovarToken(false); }, 45*60*1000);
 document.addEventListener('visibilitychange', function(){ if (!document.hidden) alzakRenovarToken(false); });
 
 // ── Login con Google: Client ID del proyecto OAuth (Google Cloud → Credenciales → Cliente web)
-var GOOGLE_CLIENT_ID = 'PEGAR_CLIENT_ID_AQUI.apps.googleusercontent.com';
+var GOOGLE_CLIENT_ID = '526786921547-vcrln6r8c57pg8b8tpkjvv73idchvsh1.apps.googleusercontent.com';
 // La sesión de Google dura el DÍA CALENDARIO: al día siguiente vuelve a pedir el botón.
 function alzakHoyISO(){ var d=new Date(); return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2); }
 

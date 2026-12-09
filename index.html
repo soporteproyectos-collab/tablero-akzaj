@@ -837,44 +837,9 @@ body[data-org="FOUNDATION"] #dash-fa-bloque {
 
   <div style="font-size:11px;color:#9ca3af;margin-bottom:28px;">ALZAK GROUP SAS · NIT 900.898.741-8</div>
 
-  <div style="margin-bottom:14px;text-align:left;">
-
-    <label style="font-size:11px;font-weight:700;color:#555;display:block;margin-bottom:5px;text-transform:uppercase;letter-spacing:.05em">Usuario</label>
-
-    <input id="login-user" type="text" placeholder="usuario" autocomplete="username"
-
-      style="width:100%;padding:10px 14px;border:1.5px solid #e5e7eb;border-radius:8px;font-size:14px;outline:none;box-sizing:border-box;"
-
-      onkeydown="if(event.key==='Enter')hacerLogin()">
-
-  </div>
-
-  <div style="margin-bottom:20px;text-align:left;">
-
-    <label style="font-size:11px;font-weight:700;color:#555;display:block;margin-bottom:5px;text-transform:uppercase;letter-spacing:.05em">Contraseña</label>
-
-    <input id="login-pass" type="password" placeholder="••••••••" autocomplete="current-password"
-
-      style="width:100%;padding:10px 14px;border:1.5px solid #e5e7eb;border-radius:8px;font-size:14px;outline:none;box-sizing:border-box;"
-
-      onkeydown="if(event.key==='Enter')hacerLogin()">
-
-  </div>
-
-  <div id="login-error" style="display:none;background:#FEE2E2;color:#991B1B;border-radius:8px;padding:10px 14px;font-size:12px;margin-bottom:14px;">
-
-    Usuario o contraseña incorrectos.
-
-  </div>
-
-  <button onclick="hacerLogin()"
-
-    style="width:100%;padding:12px;background:#1a1a1a;color:#fff;border:none;border-radius:8px;font-size:14px;font-weight:700;cursor:pointer;">
-
-    Ingresar →
-
-  </button>
-
+  <div id="g_id_onload" data-callback="onGoogleLogin" data-auto_prompt="false"></div>
+  <div class="g_id_signin" data-type="standard" data-size="large" data-theme="outline" data-text="signin_with" data-width="300" style="display:flex;justify-content:center;"></div>
+  <div id="login-error-google" style="display:none;background:#FEE2E2;color:#991B1B;border-radius:8px;padding:10px 14px;font-size:12px;margin-top:14px;text-align:left;"></div>
   <div style="margin-top:16px;font-size:10px;color:#9ca3af;">
 
     🔒 Acceso restringido · Solo personal autorizado ALZAK
@@ -2212,6 +2177,10 @@ var ALLOWED_DOMAINS = [];  // dominio vacío: NADIE entra solo por dominio
 var ALLOWED_DOMAIN  = '';  // debe estar en GOOGLE_ROLES sí o sí
 
 var SESSION_KEY  = 'alzak_session';
+// ── Login con Google: Client ID del proyecto OAuth (Google Cloud → Credenciales → Cliente web)
+var GOOGLE_CLIENT_ID = 'PEGAR_CLIENT_ID_AQUI.apps.googleusercontent.com';
+// La sesión de Google dura el DÍA CALENDARIO: al día siguiente vuelve a pedir el botón.
+function alzakHoyISO(){ var d=new Date(); return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2); }
 
 var LS_FACTURAS  = 'alzak_facturas';
 
@@ -2247,6 +2216,10 @@ var usuarioActual = null;
 
 })();
 
+(function(){ try {
+  var o = document.getElementById('g_id_onload');
+  if (o) o.setAttribute('data-client_id', GOOGLE_CLIENT_ID);
+} catch(e){} })();
 function togglePass() {
 
   var inp = document.getElementById('login-pass');
@@ -2311,7 +2284,9 @@ function onGoogleLogin(response) {
 
       email:  email,
 
-      avatar: payload.picture || ''
+      avatar: payload.picture || '',
+      google: true,
+      dia:    alzakHoyISO()
 
     };
 
@@ -2508,31 +2483,20 @@ function cerrarSesion() {
 }
 
 function verificarSesion() {
-
   try {
-
     var s = localStorage.getItem(SESSION_KEY);
-
     if (s) {
-
       var d = JSON.parse(s);
-
-      for (var i = 0; i < USUARIOS.length; i++) {
-
-        if (USUARIOS[i].user === d.user && USUARIOS[i].pass === d.pass) {
-
-          usuarioActual = USUARIOS[i]; return true;
-
-        }
-
+      // Solo sesiones de Google, del día en curso, de un correo aún autorizado
+      if (d && d.google && d.dia === alzakHoyISO() && d.email && GOOGLE_ROLES[d.email]) {
+        var ri = GOOGLE_ROLES[d.email];
+        usuarioActual = { user:d.email, pass:'', rol:ri.rol, nombre:ri.nombre||d.nombre, email:d.email, avatar:d.avatar||'', google:true, dia:d.dia };
+        return true;
       }
-
+      try { localStorage.removeItem(SESSION_KEY); } catch(e2){}
     }
-
   } catch(e) {}
-
   return false;
-
 }
 
 // ══════════════════════════════════════════════════════════════
@@ -3058,7 +3022,7 @@ function gsCargarDesdeSheets() {
 
 document.addEventListener('keydown', function(e) {
 
-  if (e.key==='Enter' && document.getElementById('login-screen')) hacerLogin();
+  if (e.key==='Enter' && document.getElementById('login-user')) hacerLogin(); // solo si existe el formulario clásico
 
 });
 
@@ -18179,27 +18143,20 @@ function cerrarSesion() {
 }
 
 function verificarSesion() {
-
   try {
-
     var s = localStorage.getItem(SESSION_KEY);
-
     if (s) {
-
       var d = JSON.parse(s);
-
-      for (var i = 0; i < USUARIOS.length; i++) {
-
-        if (USUARIOS[i].user === d.user) { usuarioActual = USUARIOS[i]; return true; }
-
+      // Solo sesiones de Google, del día en curso, de un correo aún autorizado
+      if (d && d.google && d.dia === alzakHoyISO() && d.email && GOOGLE_ROLES[d.email]) {
+        var ri = GOOGLE_ROLES[d.email];
+        usuarioActual = { user:d.email, pass:'', rol:ri.rol, nombre:ri.nombre||d.nombre, email:d.email, avatar:d.avatar||'', google:true, dia:d.dia };
+        return true;
       }
-
+      try { localStorage.removeItem(SESSION_KEY); } catch(e2){}
     }
-
-  } catch(e){}
-
+  } catch(e) {}
   return false;
-
 }
 
 // Permitir Enter en login
@@ -31414,7 +31371,7 @@ function cerrarDIAN() {
 
 <script>
 // ── Indicador de última sincronización ──────────────────────────
-var ALZAK_BUILD = 'v09dic-1415';
+var ALZAK_BUILD = 'v09dic-1500';
 
 
 function alzakActualizarIndicadorSync() {

@@ -1046,6 +1046,10 @@ body[data-org="FOUNDATION"] #dash-fa-bloque {
 <div id="dash-fact-kpis" style="display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin-top:12px"></div>
 
 <div id="dash-fact-barras-mes" style="margin-top:14px"></div>
+<div id="dash-fact-barras-op-wrap" style="margin-top:14px;border-top:1px dashed #0C447C33;padding-top:10px">
+  <div id="dash-fact-barras-op-title" style="font-size:11px;font-weight:700;color:#0C447C;margin-bottom:4px"></div>
+  <div id="dash-fact-barras-op"></div>
+</div>
 
 <div style="border-top:1px solid #e0ddd8;padding-top:10px;margin-top:12px">
 
@@ -1944,6 +1948,7 @@ body[data-org="FOUNDATION"] #dash-fa-bloque {
 <div id="pg-facturas" class="pg">
 
 <div id="fact-kpis" class="g4" style="margin-bottom:12px"></div>
+<div id="fact-kpis-op" class="g4" style="margin-bottom:12px"></div>
 
 <div class="card" style="margin-bottom:10px">
 
@@ -8059,6 +8064,22 @@ var FACTURAS_DEFAULT = []; // Datos cargados via CSV/Excel o Apps Script
 
 var FACTURAS = [];
 
+// ── Facturación: clientes cuya facturación se muestra APARTE (no es venta operativa de ALZAK).
+// Cualquier fragmento del nombre sirve (sin tildes, sin importar mayúsculas). Agregar aquí nuevos casos.
+var FACT_CLIENTES_EXCLUIR = ['ABI CORPORACION', 'SANCAM'];
+function factEsClienteExcluido(f) {
+  // Acepta el objeto factura (busca en cliente, NIT y concepto) o un nombre suelto
+  var s = (f && typeof f === 'object') ? [f.cliente, f.nit, f.descripcion, f.concepto].join(' ') : String(f||'');
+  var n = s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9 ]/g,' ');
+  return FACT_CLIENTES_EXCLUIR.some(function(k){ return n.indexOf(k) >= 0; });
+}
+
+// ── Retenciones: SIEMPRE calculadas sobre cada factura (norma fija para servicios profesionales).
+// La columna Retefuente del Sheet NO se usa para los totales — traía valores que no eran retención.
+var FACT_RTE_FUENTE_PCT = 0.11;   // 11% de la base gravable
+var FACT_RTE_IVA_PCT    = 0.15;   // 15% del IVA facturado
+
+
 var FACT_FILTRO    = 'todas';
 
 window.FACT_ORD_CAMPO = 'vence';
@@ -8624,13 +8645,6 @@ function renderFacturas() {
   if (kp) kp.innerHTML =
 
     '<div class="met"><div class="met-l" style="color:#888">' + (esFund ? 'Total facturado' : 'Base gravable') + '</div><div class="met-v tb">' + F(totalBruto) + '</div><div class="met-s">' + factVenta.length + ' facturas emitidas</div></div>' +
-    (function(){
-      if (esFund || typeof factEsClienteExcluido !== 'function') return '';
-      var exc = factVenta.filter(function(f){ return factEsClienteExcluido(f); });
-      if (!exc.length) return '';
-      var vExc = exc.reduce(function(a,f){ return a+(f.bruto||0); }, 0);
-      return '<div class="met" style="border:1.5px solid #0C447C33;background:#EBF3FB"><div class="met-l" style="color:#0C447C">Base gravable operativa</div><div class="met-v" style="color:#0C447C;font-weight:700">' + F(totalBruto - vExc) + '</div><div class="met-s">Sin ' + FACT_CLIENTES_EXCLUIR.map(function(k){ return k.charAt(0)+k.slice(1).toLowerCase(); }).join(' / ') + ' · −' + F(vExc) + ' (' + exc.length + ' fact.)</div></div>';
-    })() +
 
     (esFund ? '<div class="met" style="border:1.5px solid #1D9E7533;background:#F0FDF4"><div class="met-l" style="color:#1D6F42">💚 Total donado</div><div class="met-v" style="color:#1D6F42;font-weight:700">' + F(totalDonado) + '</div><div class="met-s">' + donaciones.length + ' donaciones recibidas</div></div>' : '') +
 
@@ -8647,6 +8661,34 @@ function renderFacturas() {
     '<div class="met" style="border:1.5px dashed #7C3AED44"><div class="met-l" style="color:#7C3AED">Base gravable proyectada</div><div class="met-v" style="color:#7C3AED">' + F(baseProyectada) + '</div><div class="met-s">' + (typeof FP_DATA!=='undefined'?FP_DATA.length:0) + ' facturas programadas</div></div>' +
 
     '<div class="met" style="border:1.5px solid #0C447C44;background:#f0f5fa"><div class="met-l" style="color:#0C447C">Total base gravable 2026</div><div class="met-v" style="color:#0C447C;font-weight:700">' + F(totalBaseGravable) + '</div><div class="met-s">Real + Proyectada</div></div>';
+
+  // ── Fila OPERATIVA: mismos indicadores sin los clientes excluidos (Abi Corporación, Sancam) ──
+  var kpOp = g('fact-kpis-op');
+  if (kpOp) {
+    if (esFund) { kpOp.innerHTML = ''; kpOp.style.display = 'none'; }
+    else {
+      var fOp     = factVenta.filter(function(f){ return !factEsClienteExcluido(f); });
+      var fExc    = factVenta.filter(function(f){ return  factEsClienteExcluido(f); });
+      var opBruto = fOp.reduce(function(a,f){return a+(f.bruto||0);},0);
+      var opIVA   = fOp.reduce(function(a,f){return a+(f.iva||0);},0);
+      var opRteF  = fOp.reduce(function(a,f){return a+(f.retefuente||0);},0);
+      var opRteI  = fOp.reduce(function(a,f){return a+(f.reteiva||0);},0);
+      var opNeto  = opBruto + opIVA - opRteF - opRteI;
+      var opCob   = fOp.filter(function(f){return f.pagada;}).reduce(function(a,f){return a+(f.bruto||0);},0);
+      var opPct   = opBruto ? Math.round(opCob/opBruto*100) : 0;
+      var excBase = fExc.reduce(function(a,f){return a+(f.bruto||0);},0);
+      var excLbl  = FACT_CLIENTES_EXCLUIR.map(function(k){ return k.charAt(0)+k.slice(1).toLowerCase(); }).join(' / ');
+      var sOp = 'border:1.5px solid #0C447C33;background:#EBF3FB';
+      kpOp.style.display = '';
+      kpOp.innerHTML =
+        '<div class="met" style="'+sOp+'"><div class="met-l" style="color:#0C447C">Base gravable operativa</div><div class="met-v" style="color:#0C447C;font-weight:700">'+F(opBruto)+'</div><div class="met-s">Sin '+excLbl+' · −'+F(excBase)+' ('+fExc.length+' fact.)</div></div>' +
+        '<div class="met" style="'+sOp+'"><div class="met-l" style="color:#0F6E56">IVA operativo 19%</div><div class="met-v" style="color:#0F6E56;font-weight:700">+'+F(opIVA)+'</div><div class="met-s">Sin '+excLbl+'</div></div>' +
+        '<div class="met" style="'+sOp+'"><div class="met-l" style="color:#854F0B">Rte. fuente 11% operativa</div><div class="met-v" style="color:#854F0B;font-weight:700">−'+F(opRteF)+'</div><div class="met-s">Sin '+excLbl+'</div></div>' +
+        '<div class="met" style="'+sOp+'"><div class="met-l" style="color:#3C3489">Rte. IVA 15% operativa</div><div class="met-v" style="color:#3C3489;font-weight:700">−'+F(opRteI)+'</div><div class="met-s">Sin '+excLbl+'</div></div>' +
+        '<div class="met" style="'+sOp+';border-width:2px"><div class="met-l" style="color:#993C1D">Neto a cobrar operativo</div><div class="met-v" style="color:#993C1D;font-weight:700">'+F(opNeto)+'</div><div class="met-s">Después de retenciones · sin '+excLbl+'</div></div>' +
+        '<div class="met" style="'+sOp+'"><div class="met-l" style="color:#888">% Recaudo operativo</div><div class="met-v '+(opPct>70?'tg':opPct>30?'tw':'tr')+'">'+opPct+'%</div><div class="met-s">'+fOp.filter(function(f){return f.pagada;}).length+' de '+fOp.length+' facturas cobradas</div></div>';
+    }
+  }
 
   renderCalendarioCobros();
 
@@ -11163,94 +11205,18 @@ function confirmarNuevaFactura() {
 
 }
 
-function renderCarteraHome() {
+// ── Gráfico mensual de facturación (pagado/pendiente/vencida/programada). Reutilizable: lista + contenedor.
+function renderFactBarrasMes(lista, contId) {
+  var barEl=g(contId);
 
-  poblarSelectClientes();
-
-  // Estado vacío — sin facturas cargadas
-
-  var kp = g('dash-fact-kpis');
-
-  if (!FACTURAS.length) {
-
-    if (kp) kp.innerHTML =
-
-      '<div class="ind" style="grid-column:1/-1;text-align:center;padding:20px;color:#aaa;">'
-
-      +'<div style="font-size:28px;margin-bottom:8px;">📋</div>'
-
-      +'<div style="font-size:13px;font-weight:600;color:#888;">Sin facturas cargadas</div>'
-
-      +'<div style="font-size:11px;color:#bbb;margin-top:4px;">Usa el botón <strong>CSV / Excel</strong> o <strong>+ Agregar Factura</strong> para comenzar</div>'
-
-      +'</div>';
-
-    var el = g('cartera-detalle'); if (el) el.innerHTML = '';
-
-    var el2 = g('dash-fact-barras-mes'); if (el2) el2.innerHTML = '';
-
-    return;
-
-  }
-
-  // Filtrar por año activo (default 2026)
-  var _aFil = g('dash-fil-anio') ? g('dash-fil-anio').value : '2026';
-  var _factFil = _aFil ? FACTURAS.filter(function(f){ return f.fecha && f.fecha.indexOf(_aFil) >= 0; }) : FACTURAS;
-
-  var total    = _factFil.reduce(function(a,f){return a+f.total;},0);
-
-  var cobrado  = _factFil.filter(function(f){return f.pagada;}).reduce(function(a,f){return a+(f.bruto||f.total||0);},0);
-
-  var pendiente= total-cobrado, pct=total?Math.round(cobrado/total*100):0;
-
-  var vencidas = _factFil.filter(function(f){return !f.pagada&&estadoFact(f)==='vencida';});
-
-  // KPIs
-
-  var kp=g('dash-fact-kpis');
-
-  // Totales tributarios para el dashboard (filtrados por año)
-
-  var dBruto   = _factFil.reduce(function(a,f){return a+(f.bruto||0);},0);
-
-  var dIVA     = _factFil.reduce(function(a,f){return a+(f.iva||0);},0);
-
-  var dRteF    = _factFil.reduce(function(a,f){return a+(f.retefuente||0);},0);
-
-  var dRteIVA  = _factFil.reduce(function(a,f){return a+(f.reteiva||0);},0);
-
-  var dNeto    = dBruto + dIVA - dRteF - dRteIVA;
-
-  var gridCols = 'repeat(6,1fr)';
-
-  if(kp) kp.style.gridTemplateColumns = gridCols;
-
-  if(kp)kp.innerHTML=
-
-    '<div class="ind"><div class="ind-l">Base gravable</div><div class="ind-v tb">'+F(dBruto)+'</div><div class="ind-s">'+_factFil.length+' facturas emitidas</div></div>'+
-
-    '<div class="ind"><div class="ind-l" style="color:#0F6E56">IVA facturado 19%</div><div class="ind-v" style="color:#0F6E56;font-weight:700">+'+F(dIVA)+'</div><div class="ind-s">IVA generado</div></div>'+
-
-    '<div class="ind"><div class="ind-l" style="color:#854F0B">Rte. fuente 11%</div><div class="ind-v" style="color:#854F0B;font-weight:700">−'+F(dRteF)+'</div><div class="ind-s">Retención aplicada</div></div>'+
-
-    '<div class="ind"><div class="ind-l" style="color:#3C3489">Rte. IVA 15%</div><div class="ind-v" style="color:#3C3489;font-weight:700">−'+F(dRteIVA)+'</div><div class="ind-s">15% del IVA</div></div>'+
-
-    '<div class="ind" style="border:1.5px solid rgba(153,60,29,.25)"><div class="ind-l" style="color:#993C1D">Total a recibir</div><div class="ind-v" style="color:#993C1D;font-weight:700">'+F(dNeto)+'</div><div class="ind-s">Neto después retenciones</div></div>'+
-
-    '<div class="ind"><div class="ind-l">% Recaudo</div><div class="ind-v '+(pct>70?'tg':pct>30?'tw':'tr')+'">'+pct+'%</div><div style="height:4px;background:#e0ddd8;border-radius:2px;overflow:hidden;margin-top:5px"><div style="height:100%;background:'+(pct>70?'#1D9E75':pct>30?'#EF9F27':'#E24B4A')+';border-radius:2px;width:'+pct+'%"></div></div></div>';
-
-  // Barras mes a mes
-
-  var barEl=g('dash-fact-barras-mes');
-
-  if(barEl&&FACTURAS.length){
+  if(barEl&&lista.length){
 
     var MN=['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
 
     var mm={};
 
     var _anioGraf = 2026; // siempre mostrar año en curso en el gráfico
-    for(var i=0;i<FACTURAS.length;i++){var f=FACTURAS[i];
+    for(var i=0;i<lista.length;i++){var f=lista[i];
 
       var _fd=f.fecha_raw||f.fecha||'',_dp,_mes,_anio;
 
@@ -11413,6 +11379,99 @@ function renderCarteraHome() {
     barEl.innerHTML=svg+'<div style="display:flex;gap:14px;margin-top:6px;flex-wrap:wrap">'      +'<span style="font-size:10px;display:flex;align-items:center;gap:4px"><span style="width:8px;height:8px;border-radius:2px;background:#1D9E75;display:inline-block"></span>Pagado</span>'      +'<span style="font-size:10px;display:flex;align-items:center;gap:4px"><span style="width:8px;height:8px;border-radius:2px;background:#EF9F27;display:inline-block"></span>Pendiente</span>'      +'<span style="font-size:10px;display:flex;align-items:center;gap:4px"><span style="width:8px;height:8px;border-radius:2px;background:#E24B4A;display:inline-block"></span>Vencida</span>'      +'<span style="font-size:10px;display:flex;align-items:center;gap:4px"><span style="width:8px;height:8px;border-radius:2px;background:#7C3AED;opacity:0.5;display:inline-block"></span>Programada</span>'      +'</div>';
 
   }else if(barEl){barEl.innerHTML='';}
+}
+
+function renderCarteraHome() {
+
+  poblarSelectClientes();
+
+  // Estado vacío — sin facturas cargadas
+
+  var kp = g('dash-fact-kpis');
+
+  if (!FACTURAS.length) {
+
+    if (kp) kp.innerHTML =
+
+      '<div class="ind" style="grid-column:1/-1;text-align:center;padding:20px;color:#aaa;">'
+
+      +'<div style="font-size:28px;margin-bottom:8px;">📋</div>'
+
+      +'<div style="font-size:13px;font-weight:600;color:#888;">Sin facturas cargadas</div>'
+
+      +'<div style="font-size:11px;color:#bbb;margin-top:4px;">Usa el botón <strong>CSV / Excel</strong> o <strong>+ Agregar Factura</strong> para comenzar</div>'
+
+      +'</div>';
+
+    var el = g('cartera-detalle'); if (el) el.innerHTML = '';
+
+    var el2 = g('dash-fact-barras-mes'); if (el2) el2.innerHTML = '';
+
+    return;
+
+  }
+
+  // Filtrar por año activo (default 2026)
+  var _aFil = g('dash-fil-anio') ? g('dash-fil-anio').value : '2026';
+  var _factFil = _aFil ? FACTURAS.filter(function(f){ return f.fecha && f.fecha.indexOf(_aFil) >= 0; }) : FACTURAS;
+
+  var total    = _factFil.reduce(function(a,f){return a+f.total;},0);
+
+  var cobrado  = _factFil.filter(function(f){return f.pagada;}).reduce(function(a,f){return a+(f.bruto||f.total||0);},0);
+
+  var pendiente= total-cobrado, pct=total?Math.round(cobrado/total*100):0;
+
+  var vencidas = _factFil.filter(function(f){return !f.pagada&&estadoFact(f)==='vencida';});
+
+  // KPIs
+
+  var kp=g('dash-fact-kpis');
+
+  // Totales tributarios para el dashboard (filtrados por año)
+
+  var dBruto   = _factFil.reduce(function(a,f){return a+(f.bruto||0);},0);
+
+  var dIVA     = _factFil.reduce(function(a,f){return a+(f.iva||0);},0);
+
+  var dRteF    = _factFil.reduce(function(a,f){return a+(f.retefuente||0);},0);
+
+  var dRteIVA  = _factFil.reduce(function(a,f){return a+(f.reteiva||0);},0);
+
+  var dNeto    = dBruto + dIVA - dRteF - dRteIVA;
+
+  var gridCols = 'repeat(6,1fr)';
+
+  if(kp) kp.style.gridTemplateColumns = gridCols;
+
+  if(kp)kp.innerHTML=
+
+    '<div class="ind"><div class="ind-l">Base gravable</div><div class="ind-v tb">'+F(dBruto)+'</div><div class="ind-s">'+_factFil.length+' facturas emitidas</div></div>'+
+
+    '<div class="ind"><div class="ind-l" style="color:#0F6E56">IVA facturado 19%</div><div class="ind-v" style="color:#0F6E56;font-weight:700">+'+F(dIVA)+'</div><div class="ind-s">IVA generado</div></div>'+
+
+    '<div class="ind"><div class="ind-l" style="color:#854F0B">Rte. fuente 11%</div><div class="ind-v" style="color:#854F0B;font-weight:700">−'+F(dRteF)+'</div><div class="ind-s">Retención aplicada</div></div>'+
+
+    '<div class="ind"><div class="ind-l" style="color:#3C3489">Rte. IVA 15%</div><div class="ind-v" style="color:#3C3489;font-weight:700">−'+F(dRteIVA)+'</div><div class="ind-s">15% del IVA</div></div>'+
+
+    '<div class="ind" style="border:1.5px solid rgba(153,60,29,.25)"><div class="ind-l" style="color:#993C1D">Total a recibir</div><div class="ind-v" style="color:#993C1D;font-weight:700">'+F(dNeto)+'</div><div class="ind-s">Neto después retenciones</div></div>'+
+
+    '<div class="ind"><div class="ind-l">% Recaudo</div><div class="ind-v '+(pct>70?'tg':pct>30?'tw':'tr')+'">'+pct+'%</div><div style="height:4px;background:#e0ddd8;border-radius:2px;overflow:hidden;margin-top:5px"><div style="height:100%;background:'+(pct>70?'#1D9E75':pct>30?'#EF9F27':'#E24B4A')+';border-radius:2px;width:'+pct+'%"></div></div></div>';
+
+  // Barras mes a mes
+
+  renderFactBarrasMes(FACTURAS, 'dash-fact-barras-mes');
+  // Mismo gráfico sin los clientes excluidos (Abi Corporación, Sancam)
+  (function(){
+    var tit = g('dash-fact-barras-op-title'), wrap = g('dash-fact-barras-op-wrap');
+    var esF = (typeof ALZAK_ORG_ACTIVA!=='undefined' && ALZAK_ORG_ACTIVA==='FOUNDATION');
+    if (esF) { if (wrap) wrap.style.display='none'; return; }
+    if (wrap) wrap.style.display='';
+    var lst = FACTURAS.filter(function(f){ return !factEsClienteExcluido(f); });
+    var exc = FACTURAS.filter(function(f){ return  factEsClienteExcluido(f); });
+    var vExc = exc.reduce(function(a,f){ return a+(f.bruto||0); },0);
+    if (tit) tit.textContent = 'Facturación operativa · sin ' + FACT_CLIENTES_EXCLUIR.map(function(k){return k.charAt(0)+k.slice(1).toLowerCase();}).join(' / ') + ' (−' + F(vExc) + ' · ' + exc.length + ' fact.)';
+    renderFactBarrasMes(lst, 'dash-fact-barras-op');
+  })();
 
   // Alerta vencidas
 
@@ -31323,22 +31382,8 @@ function cerrarDIAN() {
 
 <script>
 // ── Indicador de última sincronización ──────────────────────────
-var ALZAK_BUILD = 'v09dic-1230';
+var ALZAK_BUILD = 'v09dic-1330';
 
-// ── Facturación: clientes cuya facturación se muestra APARTE (no es venta operativa de ALZAK).
-// Cualquier fragmento del nombre sirve (sin tildes, sin importar mayúsculas). Agregar aquí nuevos casos.
-var FACT_CLIENTES_EXCLUIR = ['ABI CORPORACION', 'SANCAM'];
-function factEsClienteExcluido(f) {
-  // Acepta el objeto factura (busca en cliente, NIT y concepto) o un nombre suelto
-  var s = (f && typeof f === 'object') ? [f.cliente, f.nit, f.descripcion, f.concepto].join(' ') : String(f||'');
-  var n = s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9 ]/g,' ');
-  return FACT_CLIENTES_EXCLUIR.some(function(k){ return n.indexOf(k) >= 0; });
-}
-
-// ── Retenciones: SIEMPRE calculadas sobre cada factura (norma fija para servicios profesionales).
-// La columna Retefuente del Sheet NO se usa para los totales — traía valores que no eran retención.
-var FACT_RTE_FUENTE_PCT = 0.11;   // 11% de la base gravable
-var FACT_RTE_IVA_PCT    = 0.15;   // 15% del IVA facturado
 
 function alzakActualizarIndicadorSync() {
   var el = document.getElementById('sync-indicator');

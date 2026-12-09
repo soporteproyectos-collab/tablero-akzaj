@@ -17927,6 +17927,45 @@ function renderGastosDashboard() {
       +kpi('Proyectado (por pagar)',F(tProy),'tw',proy.length+' programados · no son gasto aún')
       +kpi('Total con proyección',F(tEjec+tProy),'tb','ejecutado + programado')
       +'</div>'+notaDIAN+notaConc;
+
+    // ── FILA 2: composición de las salidas de caja ejecutadas (incluye DIAN, excluye traslados) ──
+    // Gasto operativo = todo lo que no es deuda devuelta, préstamo otorgado ni impuesto.
+    var _anioK = filAnio || '2026';
+    function _anioDe(r){ var f=String(r['Fecha']||''); if(f.indexOf('/')>=0){return (f.split('/')[2]||'').substring(0,4);} return f.substring(0,4); }
+    function _claseSalida(r){
+      var c=(r['Categoria']||'').trim(), cl=c.toLowerCase(), con=String(r['Concepto']||'').trim().toLowerCase();
+      if(cl==='préstamo otorgado'||cl==='prestamo otorgado') return 'otorgado';
+      if(cl==='préstamo'||cl==='prestamo'||cl.indexOf('préstamo')===0||cl.indexOf('prestamo')===0){
+        // Concepto que EMPIEZA por "Préstamo ..." = plata que salió prestada (activo). "Abono/Pago préstamo" = deuda devuelta.
+        return /^pr[ée]stamo\b/.test(con) ? 'otorgado' : 'deuda';
+      }
+      if((cl.indexOf('obligaci')>=0&&cl.indexOf('tribut')>=0)||cl.indexOf('dian')>=0||cl.indexOf('impuesto')>=0) return 'impuesto';
+      if(cl==='inversiones') return 'otorgado';
+      return 'operativo';
+    }
+    var comp={operativo:0,deuda:0,otorgado:0,impuesto:0}, nComp={operativo:0,deuda:0,otorgado:0,impuesto:0};
+    GASTOS_DATA.forEach(function(r){
+      var tipo=(r['Tipo_Movimiento']||'').trim(), c=(r['Categoria']||'').trim();
+      if(tipo==='Traslado'||c==='Traslado fondos comunes'||c==='Traslados entre cuentas') return;
+      var a=_anioDe(r); if(a&&a.length===4&&a!==_anioK) return;
+      if(filMes&&(r['Mes']||'')!==filMes) return;
+      if(filCat&&c!==filCat) return;
+      if(filQ&&String(r['Proveedor']||'').toLowerCase().indexOf(filQ)<0&&String(r['N_Factura']||'').toLowerCase().indexOf(filQ)<0&&String(r['Concepto']||'').toLowerCase().indexOf(filQ)<0) return;
+      if(filEst==='pendiente'&&r._pagada) return;
+      if(filEst==='pagado'&&!r._pagada) return;
+      if(!_esEgrEjecutado(r)) return;
+      var k=_claseSalida(r); comp[k]+=parseFloat(r['Total_COP']||0); nComp[k]++;
+    });
+    var tSal=comp.operativo+comp.deuda+comp.otorgado+comp.impuesto;
+    var pctOp=tSal?Math.round(comp.operativo/tSal*100):0;
+    if(kp)kp.innerHTML+='<div style="margin:10px 0 4px;font-size:11px;font-weight:600;color:#555;text-transform:uppercase;letter-spacing:.04em">¿En qué se fue la plata? · salidas ejecutadas '+_anioK+(filtroTxt?' (filtro activo)':'')+'</div>'
+      +'<div style="display:grid;grid-template-columns:repeat(5,1fr);gap:8px">'
+      +kpi('Gasto operativo',F(comp.operativo),'tr',nComp.operativo+' registros · '+pctOp+'% de las salidas')
+      +kpi('Deuda devuelta',F(comp.deuda),'tw',nComp.deuda+' cuotas/abonos · no es gasto')
+      +kpi('Préstamos otorgados',F(comp.otorgado),'tw',nComp.otorgado+' · nos lo deben (Foundation, etc.)')
+      +kpi('Impuestos pagados',F(comp.impuesto),'tb',nComp.impuesto+' · DIAN y tributarios')
+      +kpi('Total salidas de caja',F(tSal),'tg','sin traslados entre cuentas')
+      +'</div>';
   })();
 
 
@@ -31472,7 +31511,7 @@ function cerrarDIAN() {
 
 <script>
 // ── Indicador de última sincronización ──────────────────────────
-var ALZAK_BUILD = 'v09dic-1815';
+var ALZAK_BUILD = 'v09dic-1900';
 
 
 function alzakActualizarIndicadorSync() {

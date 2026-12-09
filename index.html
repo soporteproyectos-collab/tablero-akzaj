@@ -3633,7 +3633,12 @@ function alzakCargarDatosPrincipal(url, callback) {
           // el Sheet es la fuente de verdad — al facturar, Nelson convierte PROG→FEE él mismo.
           // Deduplicar por cliente+monto mata falsos positivos en contratos con entregas
           // de igual valor (ej. Bayer CO-Mapa: 5 facturas de $15.402.178 c/u).
-          if (fp._fromSheet) return true;
+          // EXCEPCIÓN: si la programada del Sheet ya tiene fecha VENCIDA y existe una factura
+          // real del mismo cliente y monto, es la misma factura ya emitida (PROG que no se borró
+          // al convertirla en FEE) → se elimina para no contarla dos veces.
+          var _fpVencida = false;
+          try { var _fd = String(fp.fecha||''); if (_fd) { var _t = new Date(_fd.indexOf('/')>0 ? _fd.split('/').reverse().join('-') : _fd).getTime(); _fpVencida = !isNaN(_t) && _t < Date.now(); } } catch(e){}
+          if (fp._fromSheet && !_fpVencida) return true;
 
           var fpCli = (fp.cliente||'').trim().toUpperCase();
 
@@ -15367,6 +15372,7 @@ function renderErDetalle() {
   var hayIngProy = false;
 
   var ingTotalVals = colMeses.map(function(){ return 0; });
+  var ingProyVals  = colMeses.map(function(){ return 0; });  // programadas: informativas, NO suman al ER real
 
   var accIngTotal = 0;
 
@@ -15390,9 +15396,10 @@ function renderErDetalle() {
 
       var totalVal = realVal + proyVal;
 
-      ingTotalVals[mi] += totalVal;
+      ingTotalVals[mi] += realVal;
+      ingProyVals[mi]  += proyVal;
 
-      accCli += totalVal;
+      accCli += realVal;
 
       var color = '#54504F';
 
@@ -15432,9 +15439,10 @@ function renderErDetalle() {
 
   }
 
-  if(showAcc) ingTotalVals.push(accIngTotal);
+  if(showAcc) { ingTotalVals.push(accIngTotal); ingProyVals.push(ingProyVals.reduce(function(a,b){return a+b;},0)); }
 
-  html+=tr('Total Ingresos' + (hayIngProy ? ' (incl. proyectados)' : ''), ingTotalVals, 'st');
+  html+=tr('Total Ingresos (facturado)', ingTotalVals, 'st');
+  if (ingProyVals.some(function(v){ return v > 0; })) html+=tr('<span style="color:#7C3AED">Programado por facturar (no suma al ER)</span>', ingProyVals, '');
 
   // ── GASTOS ────────────────────────────────────────────────
 
@@ -31446,7 +31454,7 @@ function cerrarDIAN() {
 
 <script>
 // ── Indicador de última sincronización ──────────────────────────
-var ALZAK_BUILD = 'v09dic-1700';
+var ALZAK_BUILD = 'v09dic-1745';
 
 
 function alzakActualizarIndicadorSync() {

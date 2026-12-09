@@ -11420,7 +11420,9 @@ function renderCarteraHome() {
 
   var cobrado  = _factFil.filter(function(f){return f.pagada;}).reduce(function(a,f){return a+(f.bruto||f.total||0);},0);
 
-  var pendiente= total-cobrado, pct=total?Math.round(cobrado/total*100):0;
+  // % Recaudo en BASE GRAVABLE (numerador y denominador sin IVA) — antes dividía bruto cobrado / total con IVA
+  var _baseTot = _factFil.reduce(function(a,f){return a+(f.bruto||f.total||0);},0);
+  var pendiente= _baseTot-cobrado, pct=_baseTot?Math.round(cobrado/_baseTot*100):0;
 
   var vencidas = _factFil.filter(function(f){return !f.pagada&&estadoFact(f)==='vencida';});
 
@@ -31412,7 +31414,7 @@ function cerrarDIAN() {
 
 <script>
 // ── Indicador de última sincronización ──────────────────────────
-var ALZAK_BUILD = 'v09dic-1400';
+var ALZAK_BUILD = 'v09dic-1415';
 
 
 function alzakActualizarIndicadorSync() {

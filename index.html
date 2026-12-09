@@ -17807,13 +17807,17 @@ function renderGastosDashboard() {
   var totalAll=GASTOS_DATA.filter(esOpDash).filter(_esEgrEjecutado).reduce(function(a,r){return a+parseFloat(r['Total_COP']||0);},0);
   var totalProyectado=GASTOS_DATA.filter(esOpDash).filter(function(r){return !_esEgrEjecutado(r);}).reduce(function(a,r){return a+parseFloat(r['Total_COP']||0);},0);
 
+  // DIAN: mismo año activo y solo ejecutados (antes sumaba todos los años → mostraba $20,2M de dic-2025)
+  var _anioDIAN = filAnio || '2026';
+  var _nDIAN = 0;
   var totalDIAN=GASTOS_DATA.filter(function(r){
 
-    var c=(r['Categoria']||r['Categoría']||'').trim();
-
-    return (c==='Obligacion Tributaria DIAN'||c==='Obligaciones Tributarias DIAN'||
-
-            (c.indexOf('Obligaci')>=0&&c.indexOf('DIAN')>=0));
+    var c=(r['Categoria']||r['Categoría']||'').trim(), cl=c.toLowerCase();
+    if(!((cl.indexOf('obligaci')>=0&&cl.indexOf('tribut')>=0)||cl.indexOf('dian')>=0)) return false;
+    var f=String(r['Fecha']||''), a=f.indexOf('/')>=0?(f.split('/')[2]||'').substring(0,4):f.substring(0,4);
+    if(a&&a.length===4&&a!==_anioDIAN) return false;
+    if(!_esEgrEjecutado(r)) return false;
+    _nDIAN++; return true;
 
   }).reduce(function(a,r){return a+alzakParseNum(r['Total_COP']||r['Total ($)']||0);},0);
 
@@ -17825,7 +17829,7 @@ function renderGastosDashboard() {
 
   var kp=g('dash-gastos-kpis');
 
-  var notaDIAN=totalDIAN>0?'<div style="background:#FFF3E0;border:1px solid #FFB74D;border-radius:8px;padding:8px 12px;font-size:11px;color:#E65100;margin-top:8px">⚠️ <b>Obligaciones Tributarias DIAN: '+F(totalDIAN)+'</b> — No computan como gasto operativo. Se registran por separado.</div>':'';
+  var notaDIAN=totalDIAN>0?'<div style="background:#FFF3E0;border:1px solid #FFB74D;border-radius:8px;padding:8px 12px;font-size:11px;color:#E65100;margin-top:8px">⚠️ <b>Obligaciones Tributarias DIAN '+_anioDIAN+': '+F(totalDIAN)+'</b> · '+_nDIAN+' pagos ejecutados — No computan como gasto operativo. <a href="#" onclick="egrKpiDetalle(\'impuesto\');return false" style="color:#E65100">Ver detalle</a></div>':'';
 
   var notaConc='<div style="background:#EBF5FB;border:1px solid #90CAF9;border-radius:8px;padding:8px 12px;font-size:11px;color:#1565C0;margin-top:6px">ℹ️ <b>Nota conciliación:</b> El módulo de Egresos refleja todos los registros del Sheet ('+nOp+' pagos reales). La Conciliación Bancaria muestra solo los movimientos de los extractos cargados (Bancolombia, BCS, Bold). La diferencia corresponde a pagos desde Fiducuenta u otras cuentas sin extracto cargado.</div>';
 
@@ -31551,7 +31555,7 @@ function cerrarDIAN() {
 
 <script>
 // ── Indicador de última sincronización ──────────────────────────
-var ALZAK_BUILD = 'v09dic-1930';
+var ALZAK_BUILD = 'v09dic-1945';
 
 
 function alzakActualizarIndicadorSync() {

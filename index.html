@@ -8623,6 +8623,13 @@ function renderFacturas() {
   if (kp) kp.innerHTML =
 
     '<div class="met"><div class="met-l" style="color:#888">' + (esFund ? 'Total facturado' : 'Base gravable') + '</div><div class="met-v tb">' + F(totalBruto) + '</div><div class="met-s">' + factVenta.length + ' facturas emitidas</div></div>' +
+    (function(){
+      if (esFund || typeof factEsClienteExcluido !== 'function') return '';
+      var exc = factVenta.filter(function(f){ return factEsClienteExcluido(f.cliente); });
+      if (!exc.length) return '';
+      var vExc = exc.reduce(function(a,f){ return a+(f.bruto||0); }, 0);
+      return '<div class="met" style="border:1.5px solid #0C447C33;background:#EBF3FB"><div class="met-l" style="color:#0C447C">Base gravable operativa</div><div class="met-v" style="color:#0C447C;font-weight:700">' + F(totalBruto - vExc) + '</div><div class="met-s">Sin ' + FACT_CLIENTES_EXCLUIR.map(function(k){ return k.charAt(0)+k.slice(1).toLowerCase(); }).join(' / ') + ' · −' + F(vExc) + ' (' + exc.length + ' fact.)</div></div>';
+    })() +
 
     (esFund ? '<div class="met" style="border:1.5px solid #1D9E7533;background:#F0FDF4"><div class="met-l" style="color:#1D6F42">💚 Total donado</div><div class="met-v" style="color:#1D6F42;font-weight:700">' + F(totalDonado) + '</div><div class="met-s">' + donaciones.length + ' donaciones recibidas</div></div>' : '') +
 
@@ -31315,7 +31322,15 @@ function cerrarDIAN() {
 
 <script>
 // ── Indicador de última sincronización ──────────────────────────
-var ALZAK_BUILD = 'v21oct-0900';
+var ALZAK_BUILD = 'v09dic-1200';
+
+// ── Facturación: clientes cuya facturación se muestra APARTE (no es venta operativa de ALZAK).
+// Cualquier fragmento del nombre sirve (sin tildes, sin importar mayúsculas). Agregar aquí nuevos casos.
+var FACT_CLIENTES_EXCLUIR = ['ABI CORPORACION', 'SANCAM'];
+function factEsClienteExcluido(nombre) {
+  var n = String(nombre||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase();
+  return FACT_CLIENTES_EXCLUIR.some(function(k){ return n.indexOf(k) >= 0; });
+}
 
 function alzakActualizarIndicadorSync() {
   var el = document.getElementById('sync-indicator');

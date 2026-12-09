@@ -17802,7 +17802,7 @@ function renderGastosDashboard() {
 
   var notaConc='<div style="background:#EBF5FB;border:1px solid #90CAF9;border-radius:8px;padding:8px 12px;font-size:11px;color:#1565C0;margin-top:6px">ℹ️ <b>Nota conciliación:</b> El módulo de Egresos refleja todos los registros del Sheet ('+nOp+' pagos reales). La Conciliación Bancaria muestra solo los movimientos de los extractos cargados (Bancolombia, BCS, Bold). La diferencia corresponde a pagos desde Fiducuenta u otras cuentas sin extracto cargado.</div>';
 
-  if(kp)kp.innerHTML='<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px">'+kpi('Total egresos',F(totalAll),'tr',nOp+' registros')+kpi('Pagado',F(pagadoAll),'tg',pct+'% del total')+kpi('Pendiente',F(totalAll-pagadoAll),'tw',(100-pct)+'% restante')+kpi('Avance',pct+'%',pct>70?'tg':'tw','de pago')+'</div>'+notaDIAN+notaConc;
+  // KPIs se pintan más abajo, sobre la lista FILTRADA (ver bloque 'KPIs sobre la lista FILTRADA')
 
   // Barras mes a mes
 
@@ -17911,6 +17911,24 @@ function renderGastosDashboard() {
     return true;
 
   });
+  // ── KPIs sobre la lista FILTRADA (mes · categoría · estado · búsqueda · año) ──
+  // Ejecutado = fecha ≤ hoy y estado no Pendiente/Programado. Lo demás es proyección.
+  (function(){
+    var ejec = listaFiltrada.filter(_esEgrEjecutado);
+    var proy = listaFiltrada.filter(function(r){ return !_esEgrEjecutado(r); });
+    var tEjec = ejec.reduce(function(a,r){return a+parseFloat(r['Total_COP']||0);},0);
+    var tProy = proy.reduce(function(a,r){return a+parseFloat(r['Total_COP']||0);},0);
+    var tPag  = ejec.filter(function(r){return r._pagada;}).reduce(function(a,r){return a+parseFloat(r['Total_COP']||0);},0);
+    var pctF  = tEjec ? Math.round(tPag/tEjec*100) : 0;
+    var filtroTxt = [filMes, filCat, filEst, filQ].filter(Boolean).length ? ' · filtro activo' : '';
+    if(kp)kp.innerHTML='<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px">'
+      +kpi('Egresos ejecutados',F(tEjec),'tr',ejec.length+' registros · fecha ≤ hoy'+filtroTxt)
+      +kpi('Pagado confirmado',F(tPag),'tg',pctF+'% de lo ejecutado')
+      +kpi('Proyectado (por pagar)',F(tProy),'tw',proy.length+' programados · no son gasto aún')
+      +kpi('Total con proyección',F(tEjec+tProy),'tb','ejecutado + programado')
+      +'</div>'+notaDIAN+notaConc;
+  })();
+
 
   var panel=g('gd-grupos');
 
@@ -31454,7 +31472,7 @@ function cerrarDIAN() {
 
 <script>
 // ── Indicador de última sincronización ──────────────────────────
-var ALZAK_BUILD = 'v09dic-1745';
+var ALZAK_BUILD = 'v09dic-1815';
 
 
 function alzakActualizarIndicadorSync() {

@@ -6359,6 +6359,93 @@ function egrKpiDetalle(k){
   box.innerHTML=h; box.scrollIntoView({behavior:'smooth',block:'nearest'});
 }
 
+
+// ══════════ CRUCE EGRESOS (Sheet) ↔ CONCILIADOR (extractos) ══════════
+// Regla: cada pago del Sheet debe tener una salida igual en el banco (±$1.000, ±5 días).
+// Meses sin extracto (p.ej. el mes en curso) no se evalúan: se listan como "sin extracto aún".
+var _CRUCE_MESES=['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+function _cxFecha(f){ var p=String(f||'').split('/'); if(p.length>=3) return new Date(+p[2],+p[1]-1,+p[0]); var m=String(f||'').match(/^(\d{4})-(\d{2})-(\d{2})/); return m?new Date(+m[1],+m[2]-1,+m[3]):null; }
+function _cxBancoSheet(r){ var cu=(r['Cuenta_Origen']||r['Medio_Pago']||''); if(/bcs|caja social|2970/i.test(cu)) return 'BCS'; if(/bold/i.test(cu)) return 'Bold'; if(/fiduc|1771/i.test(cu)) return 'Fiducuenta'; if(/bancolombia|6556|496365|4173|7269/i.test(cu)) return 'Bancolombia'; return 'Otro'; }
+function egrCalcularCruce(anio){
+  anio=anio||'2026';
+  var R={conc:[],sinSalida:[],bancoSinReg:[],comisiones:[],ctaEquivocada:[],traslados:[],sinExtracto:[],mesesConExtracto:{}};
+  if(typeof P==='undefined'||!P||!P.length||typeof GASTOS_DATA==='undefined') return R;
+  var hoy=new Date(); hoy.setHours(23,59,59,999);
+  var bank=[];
+  P.forEach(function(per){
+    var lab=String(per.label||'').toLowerCase(), mi=-1; _CRUCE_MESES.forEach(function(m,i){ if(lab.indexOf(m)===0) mi=i; });
+    var yy=(String(per.label||'').match(/(\d{4})/)||[])[1]||anio;
+    [['Bancolombia',per.movs],['BCS',per.caja&&per.caja.movs],['Bold',per.bold&&per.bold.movs]].forEach(function(b){
+      var ms=b[1]||[]; if(ms.length&&mi>=0) R.mesesConExtracto[b[0]+'|'+yy+'-'+mi]=true;
+      ms.forEach(function(mv){ var v=+mv.v||0; if(v>=0) return; if(mv.t==='traslado'||mv.t==='interno'||mv.t==='fondo'||mv.t==='impto'||mv.t==='retencion') return;
+        var d=_cxFecha(mv.f); if(!d||String(d.getFullYear())!==String(anio)) return;
+        bank.push({banco:b[0],f:mv.f,d:d,v:Math.abs(v),desc:mv.d||'',t:mv.t,used:false,esCom:/comisi[oó]n/i.test(mv.d||'')}); });
+    });
+  });
+  var sheet=[];
+  GASTOS_DATA.forEach(function(r){
+    var d=_cxFecha(r['Fecha']); if(!d||String(d.getFullYear())!==String(anio)||d>hoy) return;
+    if(/pendiente|programad/i.test(r['Estado']||'')) return;
+    var esTr=(r['Tipo_Movimiento']||'')==='Traslado'||/traslado/i.test(r['Categoria']||'');
+    sheet.push({r:r,d:d,v:Math.abs(parseFloat(r['Total_COP']||0)),banco:_cxBancoSheet(r),esTr:esTr,ok:false});
+  });
+  var DIAS=5, TOL=1000;
+  function buscar(sr,mismoBanco){
+    var best=null,bd=1e9;
+    for(var i=0;i<bank.length;i++){ var b=bank[i]; if(b.used) continue; if(mismoBanco&&b.banco!==sr.banco) continue; if(!mismoBanco&&b.banco===sr.banco) continue;
+      if(Math.abs(b.v-sr.v)>TOL) continue; var dd=Math.abs((b.d-sr.d)/86400000); if(dd>DIAS) continue; if(dd<bd){bd=dd;best=b;} }
+    return best;
+  }
+  sheet.forEach(function(sr){ if(sr.banco==='Otro'||sr.banco==='Fiducuenta') return; var b=buscar(sr,true); if(b){ b.used=true; sr.ok=true; sr.b=b; (sr.esTr?R.traslados:R.conc).push(sr); } });
+  sheet.forEach(function(sr){ if(sr.ok||sr.banco==='Otro'||sr.banco==='Fiducuenta') return; var b=buscar(sr,false); if(b){ b.used=true; sr.ok=true; sr.b=b; sr.otroBanco=b.banco; (sr.esTr?R.traslados:R.ctaEquivocada).push(sr); } });
+  sheet.forEach(function(sr){ if(sr.ok||sr.esTr) return; if(sr.banco==='Otro'||sr.banco==='Fiducuenta') return;
+    var k=sr.banco+'|'+sr.d.getFullYear()+'-'+sr.d.getMonth(); if(!R.mesesConExtracto[k]) R.sinExtracto.push(sr); else R.sinSalida.push(sr); });
+  bank.forEach(function(b){ if(b.used) return; (b.esCom?R.comisiones:R.bancoSinReg).push(b); });
+  return R;
+}
+window._EGR_CRUCE=null; window._EGR_CRUCE_LISTA=null;
+function egrRenderCruce(anio){
+  var box=document.getElementById('egr-cruce'); if(!box) return;
+  anio=anio||window._EGR_CRUCE_ANIO||'2026'; window._EGR_CRUCE_ANIO=anio;
+  if(typeof P==='undefined'||!P||!P.length){ box.innerHTML='<div style="margin:10px 0;font-size:11px;color:#888">🔗 Cruce con el conciliador: aún no hay extractos cargados.</div>'; return; }
+  var R=egrCalcularCruce(anio); window._EGR_CRUCE=R;
+  var sum=function(a){ return a.reduce(function(t,x){return t+(x.v||0);},0); }, F=function(n){ return '$'+Math.round(n||0).toLocaleString('es-CO'); };
+  var tConc=sum(R.conc)+sum(R.ctaEquivocada), tSin=sum(R.sinSalida), tBan=sum(R.bancoSinReg), tCom=sum(R.comisiones), tTr=sum(R.traslados), tSE=sum(R.sinExtracto);
+  var chip=function(k,l,v,n,col,bg){ return '<div onclick="egrCruceLista(\''+k+'\')" style="cursor:pointer;flex:1;min-width:150px;background:'+bg+';border:1px solid '+col+'33;border-radius:8px;padding:8px 10px"><div style="font-size:10px;color:#666;text-transform:uppercase;letter-spacing:.03em">'+l+'</div><div style="font-size:15px;font-weight:700;color:'+col+'">'+v+'</div><div style="font-size:10px;color:#777">'+n+'</div></div>'; };
+  var h='<div style="margin:14px 0 4px;font-size:11px;font-weight:600;color:#555;text-transform:uppercase;letter-spacing:.04em">🔗 Cruce Egresos ↔ Conciliador bancario · '+anio+' <span style="font-weight:400;text-transform:none;color:#888">(clic en un recuadro para ver el listado)</span></div>';
+  if(R.sinSalida.length) h+='<div style="background:#FDECEC;border:1px solid #F5A3A3;border-radius:8px;padding:8px 12px;font-size:11px;color:#9B1C1C;margin-bottom:8px">⚠️ <b>'+R.sinSalida.length+' pagos por '+F(tSin)+'</b> están en el Sheet como pagados pero <b>no hay una salida igual en el extracto</b> del banco indicado (±5 días). Revisar: ¿se pagó?, ¿desde otra cuenta?, ¿monto distinto?</div>';
+  if(R.bancoSinReg.length) h+='<div style="background:#FFF3E0;border:1px solid #FFB74D;border-radius:8px;padding:8px 12px;font-size:11px;color:#8A4B00;margin-bottom:8px">⚠️ <b>'+R.bancoSinReg.length+' salidas del banco por '+F(tBan)+'</b> no tienen registro en el Sheet de Egresos.</div>';
+  h+='<div style="display:flex;gap:8px;flex-wrap:wrap">'
+    +chip('conc','Conciliados',F(tConc),(R.conc.length+R.ctaEquivocada.length)+' pagos con salida en banco','#1D6F42','#EAF7EF')
+    +chip('sinSalida','Sheet sin salida en banco',F(tSin),R.sinSalida.length+' pagos · revisar','#B42318','#FDECEC')
+    +chip('bancoSinReg','Banco sin registro en Sheet',F(tBan),R.bancoSinReg.length+' salidas · registrar','#B54708','#FFF3E0')
+    +chip('comisiones','Comisiones bancarias no registradas',F(tCom),R.comisiones.length+' (Bold/otros)','#6B7280','#F3F4F6')
+    +chip('ctaEquivocada','Cuenta equivocada en Sheet',F(sum(R.ctaEquivocada)),R.ctaEquivocada.length+' · salió de otro banco','#854F0B','#FFF8E1')
+    +chip('traslados','Traslados propios emparejados',F(tTr),R.traslados.length+' · no son gasto','#374151','#F3F4F6')
+    +chip('sinExtracto','Sin extracto aún',F(tSE),R.sinExtracto.length+' pagos · mes en curso','#0369A1','#E0F2FE')
+    +'</div><div id="egr-cruce-lista"></div>';
+  box.innerHTML=h;
+  if(window._EGR_CRUCE_LISTA){ var k=window._EGR_CRUCE_LISTA; window._EGR_CRUCE_LISTA=null; egrCruceLista(k); }
+}
+function egrCruceLista(k){
+  var box=document.getElementById('egr-cruce-lista'), R=window._EGR_CRUCE; if(!box||!R) return;
+  if(window._EGR_CRUCE_LISTA===k){ box.innerHTML=''; window._EGR_CRUCE_LISTA=null; return; }
+  window._EGR_CRUCE_LISTA=k;
+  var T={conc:'Conciliados (Sheet ↔ banco)',sinSalida:'En el Sheet como pagados, sin salida en el banco',bancoSinReg:'Salidas del banco sin registro en el Sheet',comisiones:'Comisiones bancarias no registradas',ctaEquivocada:'Cuenta equivocada en el Sheet (el pago salió de otro banco)',traslados:'Traslados propios emparejados',sinExtracto:'Pagos del Sheet en meses sin extracto'};
+  var L=(R[k]||[]).slice(), F=function(n){ return '$'+Math.round(n||0).toLocaleString('es-CO'); };
+  L.sort(function(a,b){ return (a.d||0)-(b.d||0); });
+  var tot=L.reduce(function(t,x){return t+(x.v||0);},0);
+  var h='<div style="margin:8px 0 14px;border:1px solid #E5E0D8;border-radius:10px;background:#FFFDF9;overflow:hidden"><div style="display:flex;justify-content:space-between;padding:8px 12px;background:#F4EFE7;font-size:12px"><b>'+T[k]+'</b><span>'+L.length+' · <b>'+F(tot)+'</b> &nbsp;<a href="#" onclick="egrCruceLista(\''+k+'\');return false" style="color:#993C1D">✕ cerrar</a></span></div>';
+  h+='<div style="max-height:420px;overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:11px"><thead><tr style="background:#FAF7F2;position:sticky;top:0"><th style="text-align:left;padding:5px 8px">Fecha</th><th style="text-align:left;padding:5px 8px">Banco</th><th style="text-align:left;padding:5px 8px">Beneficiario / descripción</th><th style="text-align:left;padding:5px 8px">Concepto</th><th style="text-align:right;padding:5px 8px">Monto</th><th style="text-align:left;padding:5px 8px">Banco dice</th></tr></thead><tbody>';
+  L.forEach(function(x,i){
+    var bg=i%2?';background:#FCFAF6':'';
+    if(x.r){ var r=x.r; h+='<tr style="border-top:1px solid #F0EBE3'+bg+'"><td style="padding:4px 8px;white-space:nowrap">'+(r['Fecha']||'')+'</td><td style="padding:4px 8px">'+x.banco+(x.otroBanco?' → <b>'+x.otroBanco+'</b>':'')+'</td><td style="padding:4px 8px">'+(r['Proveedor']||r['Beneficiario']||'')+'</td><td style="padding:4px 8px;max-width:340px">'+(r['Concepto']||'')+(r['N_Factura']?' <span style="color:#888">['+r['N_Factura']+']</span>':'')+'</td><td style="padding:4px 8px;text-align:right;white-space:nowrap"><b>'+F(x.v)+'</b></td><td style="padding:4px 8px;color:#666;white-space:nowrap">'+(x.b?x.b.f+' · '+F(x.b.v):'—')+'</td></tr>'; }
+    else { h+='<tr style="border-top:1px solid #F0EBE3'+bg+'"><td style="padding:4px 8px;white-space:nowrap">'+x.f+'</td><td style="padding:4px 8px">'+x.banco+'</td><td style="padding:4px 8px" colspan="2">'+(x.desc||'(sin descripción)')+' <span style="color:#888">· '+x.t+'</span></td><td style="padding:4px 8px;text-align:right;white-space:nowrap"><b>'+F(x.v)+'</b></td><td style="padding:4px 8px;color:#666">extracto</td></tr>'; }
+  });
+  h+='</tbody></table></div></div>';
+  box.innerHTML=h; box.scrollIntoView({behavior:'smooth',block:'nearest'});
+}
+
 // -- Semáforo --
 
 function renderSemaforo() {
@@ -18008,8 +18095,9 @@ function renderGastosDashboard() {
       +kpiC('otorgado','Préstamos otorgados',F(comp.otorgado),'tw',nComp.otorgado+' · nos lo deben (Foundation, etc.)')
       +kpiC('impuesto','Impuestos pagados',F(comp.impuesto),'tb',nComp.impuesto+' · DIAN y tributarios')
       +kpiC('total','Total salidas de caja',F(tSal),'tg','sin traslados entre cuentas')
-      +'</div><div id="egr-kpi-detalle"></div>';
+      +'</div><div id="egr-kpi-detalle"></div><div id="egr-cruce"></div>';
     if(window._EGR_DET_ABIERTO){ var _k=window._EGR_DET_ABIERTO; window._EGR_DET_ABIERTO=null; egrKpiDetalle(_k); }
+    try{ egrRenderCruce(_anioK); }catch(e){ console.error('cruce banco:',e); }
   })();
 
 
@@ -21992,6 +22080,7 @@ function prestToggleLista(){
 /* ══════════════ RENDER GLOBAL ══════════════ */
 
 function renderGlobal(p){
+  try{ if(document.getElementById('egr-cruce')) egrRenderCruce(); }catch(e){}
 
   try{ aplicarMarcasConc(); }catch(e){ console.error('marcas:',e); }
 
@@ -31602,7 +31691,7 @@ function cerrarDIAN() {
 
 <script>
 // ── Indicador de última sincronización ──────────────────────────
-var ALZAK_BUILD = 'v16dic-1145';
+var ALZAK_BUILD = 'v16dic-1230';
 
 
 function alzakActualizarIndicadorSync() {

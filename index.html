@@ -21975,6 +21975,20 @@ function toggleCajaMovsConc(){_cajaOpen=!_cajaOpen;var p=document.getElementById
 
 function toggleBoldMovsConc(){_boldOpen=!_boldOpen;var p=document.getElementById('bold-panel'),a=document.getElementById('bold-arrow');if(p)p.style.display=_boldOpen?'block':'none';if(a)a.style.transform=_boldOpen?'rotate(180deg)':'rotate(0deg)';}
 
+/* Desplegable: quiénes han prestado (ene → mes seleccionado) */
+function prestToggleLista(){
+  var box=document.getElementById('prest-lista'); if(!box) return;
+  if(box.style.display!=='none'){ box.style.display='none'; return; }
+  var L=(window._PREST_LIST||[]).slice(), f=function(n){return '$'+Math.round(n).toLocaleString('es-CO');};
+  var porQuien={}; L.forEach(function(x){ var q=x.quien||('(sin acreedor) '+x.d.substring(0,30)); porQuien[q]=(porQuien[q]||0)+x.v; });
+  var h='<div style="margin:6px 0 4px;font-size:11px;color:#4A2800;background:#FFF8E1;border:1px solid #F0D58C;border-radius:6px;padding:6px 8px">';
+  h+='<div style="font-weight:700;margin-bottom:4px">Por acreedor</div>';
+  Object.keys(porQuien).sort(function(a,b){return porQuien[b]-porQuien[a];}).forEach(function(q){ h+='<div style="display:flex;justify-content:space-between"><span>'+q+'</span><b>'+f(porQuien[q])+'</b></div>'; });
+  h+='<div style="font-weight:700;margin:6px 0 4px">Detalle</div>';
+  L.forEach(function(x){ h+='<div style="display:flex;justify-content:space-between;gap:6px"><span>'+x.f+' · '+x.banco+(x.quien?' · '+x.quien:'')+'</span><b>'+f(x.v)+'</b></div>'; });
+  h+='<div style="margin-top:6px;font-size:10px;color:#854F0B">Un préstamo sin acreedor se marca con 💰 en la tabla de movimientos del banco.</div></div>';
+  box.innerHTML=h; box.style.display='block';
+}
 /* ══════════════ RENDER GLOBAL ══════════════ */
 
 function renderGlobal(p){
@@ -21985,13 +21999,16 @@ function renderGlobal(p){
 
   const labels=P.slice(0,idx+1).map(p=>p.label.replace(' 2026','').replace(' 2025','').substring(0,3)+' '+p.label.slice(-2));
 
-  const ingAh=st(m,'ingreso'),ingCj=st(cj.movs,'ingreso');
+  const ingAh=st(m,'ingreso'),ingCj=st(cj.movs,'ingreso'),ingBl=st((bl&&bl.movs)||[],'ingreso');
 
-  const ingTotal=ingAh+ingCj;
+  const ingTotal=ingAh+ingCj+ingBl;
 
   const int_=st(m,'interes'),intBl=bl.intereses,rend=fid.rendNetos;
 
-  const prestMes=st(m,'prestamo');
+  const prestMes=st(m,'prestamo')+st((cj&&cj.movs)||[],'prestamo')+st((bl&&bl.movs)||[],'prestamo');
+  // Listado de préstamos recibidos (ene → mes seleccionado) para el desplegable
+  window._PREST_LIST=[];
+  P.slice(0,idx+1).forEach(function(per){ [['Bancolombia',per.movs],['Caja Social',per.caja&&per.caja.movs],['Bold',per.bold&&per.bold.movs]].forEach(function(b){ (b[1]||[]).forEach(function(mv){ if(mv.t==='prestamo'&&mv.v>0) window._PREST_LIST.push({mes:per.label,banco:b[0],f:mv.f,v:mv.v,quien:mv._acreedor||'',d:mv.d||''}); }); }); });
 
   const totalMes=ingTotal+int_+intBl+rend;
 
@@ -22001,7 +22018,7 @@ function renderGlobal(p){
 
   const acum=P.slice(0,idx+1).reduce((a,per)=>({
 
-    ing: a.ing+st(per.movs,'ingreso')+st((per.caja&&per.caja.movs)||[],'ingreso'),
+    ing: a.ing+st(per.movs,'ingreso')+st((per.caja&&per.caja.movs)||[],'ingreso')+st((per.bold&&per.bold.movs)||[],'ingreso'),
 
     int:   a.int  +st(per.movs,'interes')+((per.bold&&per.bold.intereses)||0),
 
@@ -22023,7 +22040,7 @@ function renderGlobal(p){
 
       +Math.abs(st((per.bold&&per.bold.movs)||[],'impto')),
 
-    prest: a.prest + st(per.movs,'prestamo'),
+    prest: a.prest + st(per.movs,'prestamo') + st((per.caja&&per.caja.movs)||[],'prestamo') + st((per.bold&&per.bold.movs)||[],'prestamo'),
 
   }),{ing:0,int:0,intAh:0,intBl:0,rend:0,eg:0,imp:0,prest:0});
 
@@ -22083,6 +22100,8 @@ function renderGlobal(p){
 
         <div class="grow-line"><span class="grow-label">Ingresos clientes · Caja Social</span><span class="grow-val pos">${ingCj>0?'+'+fc(ingCj):'$0,00'}</span></div>
 
+        <div class="grow-line"><span class="grow-label">Ingresos clientes · Bold</span><span class="grow-val ${ingBl>0?'pos':'dim'}">${ingBl>0?'+'+fc(ingBl):'$0,00'}</span></div>
+
         <div class="grow-line"><span class="grow-label">Rendimientos Fiducuenta</span><span class="grow-val pos">+${fc(rend)}</span></div>
 
         <div class="grow-line"><span class="grow-label">Intereses Cta. Ahorros</span><span class="grow-val pos">+${fc(int_)}</span></div>
@@ -22125,7 +22144,7 @@ function renderGlobal(p){
 
         <div class="grow-line" style="background:#E8F5E9;border-radius:6px;padding:4px 8px;"><span class="grow-label" style="font-weight:700;color:#1B5E20;">Total rendimientos acum.</span><span class="grow-val pos" style="font-weight:700;color:#1B5E20;">+${fc(acum.rend+acum.int)}</span></div>
 
-        ${acum.prest>0?`<div class="grow-line" style="background:#FFF3CD;border-radius:6px;padding:4px 8px;"><span class="grow-label" style="color:#4A2800;">Préstamos recibidos acum.</span><span class="grow-val" style="color:#4A2800;font-weight:700;">+${fc(acum.prest)}</span></div>`:''}
+        ${acum.prest>0?`<div class="grow-line" style="background:#FFF3CD;border-radius:6px;padding:4px 8px;cursor:pointer" onclick="prestToggleLista()" title="Clic para ver quiénes prestaron"><span class="grow-label" style="color:#4A2800;">Préstamos recibidos acum. <span style="font-size:10px">▼ ${window._PREST_LIST.length}</span></span><span class="grow-val" style="color:#4A2800;font-weight:700;">+${fc(acum.prest)}</span></div><div id="prest-lista" style="display:none"></div>`:''}
 
         <div class="grow-line"><span class="grow-label">Egresos pagados acum.</span><span class="grow-val neg">-${fc(acum.eg)}</span></div>
 
@@ -22159,7 +22178,7 @@ function renderGlobal(p){
 
     let cE=0,cR=0,cI=0;const dE=[],dR=[],dI=[];
 
-    P.slice(0,idx+1).forEach(per=>{cE+=st(per.movs,'ingreso')+st((per.caja&&per.caja.movs)||[],'ingreso');dE.push(cE);cR+=(per.fid&&per.fid.rendNetos)||0;dR.push(cR);cI+=st(per.movs,'interes')+((per.bold&&per.bold.intereses)||0);dI.push(cI);});
+    P.slice(0,idx+1).forEach(per=>{cE+=st(per.movs,'ingreso')+st((per.caja&&per.caja.movs)||[],'ingreso')+st((per.bold&&per.bold.movs)||[],'ingreso');dE.push(cE);cR+=(per.fid&&per.fid.rendNetos)||0;dR.push(cR);cI+=st(per.movs,'interes')+((per.bold&&per.bold.intereses)||0);dI.push(cI);});
 
     drawBars('ch4',[{label:'Externos acum.',color:cG,data:dE},{label:'Rendim. acum.',color:cP,data:dR},{label:'Intereses acum.',color:cA,data:dI}],labels);
 
@@ -22210,6 +22229,17 @@ function mcCargarDesdeSheet(rows){
   _mcGuardarCache();
 }
 // Aplica las marcas a P[] (idempotente). Tipo original se conserva en _tOrig para poder revertir.
+// Reglas fijas (confirmadas por Nelson): entradas que SON préstamos aunque el extracto no lo diga.
+// banco · fecha exacta (o null = cualquier fecha) · valor · acreedor
+var MARCAS_CONC_FIJAS = [
+  { banco:'Bancolombia', f:null,         v:69712000, tipo:'prestamo', acreedor:'Banco GNB Sudameris',     nota:'Desembolso préstamo sep-2026' },
+  { banco:'Bancolombia', f:'31/07/2026', v:15000000, tipo:'prestamo', acreedor:'Nelson Alvis Guzmán',     nota:'Préstamo profesor Alvis' }
+];
+function _mcRegla(banco, mv){
+  for(var i=0;i<MARCAS_CONC_FIJAS.length;i++){ var r=MARCAS_CONC_FIJAS[i];
+    if(r.banco===banco && Math.round(Math.abs(+mv.v||0))===r.v && (!r.f || r.f===mv.f)) return r; }
+  return null;
+}
 function aplicarMarcasConc(){
   if(typeof P==='undefined'||!P.length) return;
   P.forEach(function(per){
@@ -22217,9 +22247,10 @@ function aplicarMarcasConc(){
       var banco=par[0], movs=par[1]; if(!movs) return;
       movs.forEach(function(mv){
         if(mv._tOrig===undefined) mv._tOrig=mv.t;
-        var mk=MARCAS_CONC[_mcKey(banco,mv.f,mv.v)];
+        var mk=MARCAS_CONC[_mcKey(banco,mv.f,mv.v)] || _mcRegla(banco,mv);
         mv.t = mk ? mk.tipo : mv._tOrig;
         mv._acreedor = mk ? mk.acreedor : '';
+        mv._marca = mk ? mk.tipo : '';
       });
     });
   });
@@ -22227,20 +22258,26 @@ function aplicarMarcasConc(){
 function mcBoton(banco, mv){
   if(!(mv.v>0)) return '';
   var k=_mcKey(banco,mv.f,mv.v), es=MARCAS_CONC[k];
-  if(es) return '<button class="mc-btn mc-on" data-k="'+k+'" data-b="'+banco+'" onclick="mcToggle(this)" title="'+(es.acreedor||'')+'">✕ quitar</button>';
-  if(mv.t!=='ingreso'&&mv.t!=='transf'&&mv.t!=='traslado'&&mv.t!=='interno') return '';
-  return '<button class="mc-btn" data-k="'+k+'" data-b="'+banco+'" onclick="mcToggle(this)">💰 Préstamo</button>';
+  var LBL={prestamo:'💰 préstamo',ingreso:'✅ cliente',traslado:'↔ traslado'};
+  if(es) return '<button class="mc-btn mc-on" data-k="'+k+'" data-b="'+banco+'" data-tipo="'+es.tipo+'" onclick="mcToggle(this)" title="'+(es.acreedor||'')+'">✕ '+(LBL[es.tipo]||es.tipo)+'</button>';
+  if(_mcRegla(banco,mv)) return '<span style="font-size:10px;color:#854F0B" title="Regla fija del tablero">💰 préstamo (fijo)</span>';
+  var t=mv._tOrig||mv.t, b='';
+  var mk=function(tipo,txt){ return '<button class="mc-btn" data-k="'+k+'" data-b="'+banco+'" data-tipo="'+tipo+'" onclick="mcToggle(this)" style="margin:1px">'+txt+'</button>'; };
+  if(t==='ingreso'){ b=mk('prestamo','💰 Préstamo')+mk('traslado','↔ Traslado'); }
+  else if(t==='transf'||t==='interno'||t==='traslado'||t==='fondo'){ b=mk('ingreso','✅ Cliente')+mk('prestamo','💰 Préstamo'); }
+  return b;
 }
 function mcToggle(btn){
-  var k=btn.getAttribute('data-k');
+  var k=btn.getAttribute('data-k'), tipo=btn.getAttribute('data-tipo')||'prestamo';
   if(MARCAS_CONC[k]){
-    if(!confirm('¿Quitar la marca de préstamo de este movimiento?')) return;
+    if(!confirm('¿Quitar la marca de este movimiento? Volverá a su clasificación original del extracto.')) return;
     delete MARCAS_CONC[k];
   } else {
-    var acr=prompt('¿Quién prestó? (acreedor)\n\nEj.: Nelson José Alvis Zakzuk', '');
-    if(acr===null) return;
-    var nota=prompt('Nota (opcional): condiciones, plazo, etc.', '')||'';
-    MARCAS_CONC[k]={tipo:'prestamo',acreedor:(acr||'').trim(),nota:nota.trim(),fecha_marca:new Date().toISOString().substring(0,10)};
+    var acr='', nota='';
+    if(tipo==='prestamo'){ acr=prompt('¿Quién prestó? (acreedor)\n\nEj.: Banco GNB Sudameris', ''); if(acr===null) return; nota=prompt('Nota (opcional): condiciones, plazo, etc.', '')||''; }
+    else if(tipo==='ingreso'){ acr=prompt('¿Qué cliente / factura es?\n\nEj.: Bayer FEE2298+FEE2299', ''); if(acr===null) return; }
+    else if(tipo==='traslado'){ acr=prompt('¿Desde qué cuenta propia vino? (opcional)\n\nEj.: Bancolombia *496365', '')||''; }
+    MARCAS_CONC[k]={tipo:tipo,acreedor:(acr||'').trim(),nota:(nota||'').trim(),fecha_marca:new Date().toISOString().substring(0,10)};
   }
   _mcGuardarCache();
   aplicarMarcasConc();
@@ -22829,7 +22866,7 @@ function exportarCSVConc(){
 
   p.bold.movs.forEach(m=>{const meta=TMB[m.t]||TM[m.t]||{l:m.t};csv+=`${m.f},"${m.d}",${meta.l},${m.v.toFixed(2)}\n`;});
 
-  const ingT=st(p.movs,'ingreso')+st(p.caja.movs,'ingreso');
+  const ingT=st(p.movs,'ingreso')+st(p.caja.movs,'ingreso')+st((p.bold&&p.bold.movs)||[],'ingreso');
 
   csv+=`\nCONSOLIDADO\nConcepto,Valor COP\nIngresos externos reales,${ingT.toFixed(2)}\nRendimientos Fiducuenta,${p.fid.rendNetos.toFixed(2)}\nIntereses Bold CF,${p.bold.intereses.toFixed(2)}\nSaldo Ahorros al cierre,${p.sF.toFixed(2)}\nSaldo Fiducuenta al cierre,${p.fid.sF.toFixed(2)}\nSaldo Caja Social al cierre,${p.caja.sF.toFixed(2)}\nSaldo Bold CF al cierre,${p.bold.sF.toFixed(2)}\nTotal disponible ALZAK,${(p.sF+p.fid.sF+p.caja.sF+p.bold.sF).toFixed(2)}\n`;
 
@@ -31565,7 +31602,7 @@ function cerrarDIAN() {
 
 <script>
 // ── Indicador de última sincronización ──────────────────────────
-var ALZAK_BUILD = 'v16dic-1000';
+var ALZAK_BUILD = 'v16dic-1145';
 
 
 function alzakActualizarIndicadorSync() {

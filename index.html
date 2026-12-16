@@ -22063,11 +22063,11 @@ function renderGlobal(p){
 
     <div class="charts-grid">
 
-      <div class="chart-box"><div class="chart-title">Disponible por cuenta · mes actual</div><canvas id="ch1" height="140"></canvas></div>
+      <div class="chart-box"><div class="chart-title">Disponible por cuenta · cierre de cada mes</div><canvas id="ch1" height="140"></canvas></div>
 
-      <div class="chart-box"><div class="chart-title">Composición ingresos reales · mes actual</div><canvas id="ch2" height="140"></canvas></div>
+      <div class="chart-box"><div class="chart-title">Ingresos reales por mes · dónde entra la plata</div><canvas id="ch2" height="140"></canvas></div>
 
-      <div class="chart-box"><div class="chart-title">Disponible total ALZAK · evolución mensual</div><canvas id="ch3" height="140"></canvas></div>
+      <div class="chart-box"><div class="chart-title">Disponible total ALZAK · evolución mensual (suma de cuentas)</div><canvas id="ch3" height="140"></canvas></div>
 
       <div class="chart-box"><div class="chart-title">Ingresos reales acumulados · Ene → ${labels[labels.length-1]}</div><canvas id="ch4" height="140"></canvas></div>
 
@@ -22141,11 +22141,21 @@ function renderGlobal(p){
 
     const cC='#5BC8CD',cP='#A78BFA',cO='#FB923C',cN='#60A5FA',cG='#34D399',cA='#FBBF24';
 
-    drawBars('ch1',[{label:'Ahorros',color:cC,data:[dAh]},{label:'Fiducuenta',color:cP,data:[dFid]},{label:'Caja Social',color:cO,data:[dCj]},{label:'Bold CF',color:cN,data:[dBl]}],[p.label.split(' ')[0]]);
+    const PP=P.slice(0,idx+1);
+    // ch1: cierre de cada cuenta, mes a mes (antes solo mostraba el mes seleccionado)
+    drawBars('ch1',[{label:'Ahorros',color:cC,data:PP.map(x=>x.sF||0)},{label:'Fiducuenta',color:cP,data:PP.map(x=>x.fid?x.fid.sF||0:0)},{label:'Caja Social',color:cO,data:PP.map(x=>x.caja?x.caja.sF||0:0)},{label:'Bold CF',color:cN,data:PP.map(x=>x.bold?x.bold.sF||0:0)}],labels);
 
-    drawBars('ch2',[{label:'Externos Ahorros',color:cG,data:[ingAh]},{label:'Externos Caja',color:cO,data:[ingCj]},{label:'Rendimientos',color:cP,data:[rend]},{label:'Intereses',color:cA,data:[int_+intBl]}],[p.label.split(' ')[0]]);
+    // ch2: ingresos reales de cada mes por origen (no acumulado) — dónde entra la plata del cliente
+    const mIngAh=PP.map(x=>st(x.movs,'ingreso')), mIngCj=PP.map(x=>st((x.caja&&x.caja.movs)||[],'ingreso')), mIngBl=PP.map(x=>st((x.bold&&x.bold.movs)||[],'ingreso'));
+    const mRend=PP.map(x=>(x.fid&&x.fid.rendNetos)||0), mInt=PP.map(x=>st(x.movs,'interes')+((x.bold&&x.bold.intereses)||0)), mPrest=PP.map(x=>st(x.movs,'prestamo')+st((x.caja&&x.caja.movs)||[],'prestamo')+st((x.bold&&x.bold.movs)||[],'prestamo'));
+    const ds2=[{label:'Clientes → Ahorros',color:cG,data:mIngAh},{label:'Clientes → Caja Social',color:cO,data:mIngCj}];
+    if(mIngBl.some(v=>v>0)) ds2.push({label:'Clientes → Bold',color:cN,data:mIngBl});
+    ds2.push({label:'Rendimientos',color:cP,data:mRend},{label:'Intereses',color:cA,data:mInt});
+    if(mPrest.some(v=>v>0)) ds2.push({label:'Préstamos',color:'#F87171',data:mPrest});
+    drawBars('ch2',ds2,labels);
 
-    drawBars('ch3',[{label:'Ahorros',color:cC,data:P.slice(0,idx+1).map(x=>x.sF)},{label:'Fiducuenta',color:cP,data:P.slice(0,idx+1).map(x=>x.fid?x.fid.sF:0)},{label:'Caja Social',color:cO,data:P.slice(0,idx+1).map(x=>x.caja?x.caja.sF:0)},{label:'Bold CF',color:cN,data:P.slice(0,idx+1).map(x=>x.bold?x.bold.sF:0)}],labels);
+    // ch3: disponible total (suma de las 4 cuentas) por mes
+    drawBars('ch3',[{label:'Total disponible',color:cC,data:PP.map(x=>(x.sF||0)+(x.fid?x.fid.sF||0:0)+(x.caja?x.caja.sF||0:0)+(x.bold?x.bold.sF||0:0))}],labels);
 
     let cE=0,cR=0,cI=0;const dE=[],dR=[],dI=[];
 
@@ -31555,7 +31565,7 @@ function cerrarDIAN() {
 
 <script>
 // ── Indicador de última sincronización ──────────────────────────
-var ALZAK_BUILD = 'v09dic-1945';
+var ALZAK_BUILD = 'v16dic-1000';
 
 
 function alzakActualizarIndicadorSync() {

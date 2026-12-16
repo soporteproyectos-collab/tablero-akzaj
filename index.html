@@ -6382,7 +6382,7 @@ function egrCalcularCruce(anio){
       if(mi2>=0) R.mesesConExtracto[b[0]+'|'+yy2+'-'+mi2]=true;
       ms.forEach(function(mv){ var v=+mv.v||0;
         if(v>0){ if(/devoluci[oó]n|reintegro|reverso|no exitos/i.test(mv.d||'')){ var dd0=_cxFecha(mv.f); if(dd0) devol.push({banco:b[0],d:dd0,v:v,desc:mv.d||'',f:mv.f}); } return; }
-        if(mv.t==='impto'||mv.t==='retencion') return;
+        if(mv.t==='impto'||mv.t==='retencion'||mv.t==='devolucion') return;
         var dsc=mv.d||'';
         if(/^\s*(gravamen|gmf|4x1000|4 x 1000)/i.test(dsc)&&!/reclasificado/i.test(dsc)) return;
         var d=_cxFecha(mv.f); if(!d||String(d.getFullYear())!==String(anio)) return;
@@ -22031,7 +22031,7 @@ const TC_DATA = [
 
 /* ══════════════ TIPOS ══════════════ */
 
-const TM={ingreso:{l:'Ingreso externo',c:'pg'},interno:{l:'Traslado interno',c:'pc'},fondo:{l:'↔ Fiducuenta',c:'pp'},transf:{l:'Transferencia',c:'pc'},egreso:{l:'Egreso/Pago',c:'pa'},interes:{l:'Intereses',c:'pg'},impto:{l:'4x1000/GMF',c:'pr'},comision:{l:'Comisión',c:'pr'},devol:{l:'Devolución ACH',c:'pz'},traslado:{l:'Traslado banco',c:'pot'},prestamo:{l:'💰 Préstamo recibido',c:'pot'}};
+const TM={ingreso:{l:'Ingreso externo',c:'pg'},devolucion:{l:'↩ Rechazo/devolución',c:'pz'},interno:{l:'Traslado interno',c:'pc'},fondo:{l:'↔ Fiducuenta',c:'pp'},transf:{l:'Transferencia',c:'pc'},egreso:{l:'Egreso/Pago',c:'pa'},interes:{l:'Intereses',c:'pg'},impto:{l:'4x1000/GMF',c:'pr'},comision:{l:'Comisión',c:'pr'},devol:{l:'Devolución ACH',c:'pz'},traslado:{l:'Traslado banco',c:'pot'},prestamo:{l:'💰 Préstamo recibido',c:'pot'}};
 
 const TMF={adicion:{l:'Adición',c:'pp'},retiro:{l:'Retiro→Ahorros',c:'pc'},rend:{l:'Rendimientos',c:'pg'},reten:{l:'Retención',c:'pr'}};
 
@@ -22404,6 +22404,14 @@ function aplicarMarcasConc(){
         mv.t = mk ? mk.tipo : mv._tOrig;
         mv._acreedor = mk ? mk.acreedor : '';
         mv._marca = mk ? mk.tipo : '';
+      });
+      // Rechazos/devoluciones: salida y entrada del mismo valor exacto en ≤5 días (entrada después) → se anulan, no es gasto ni ingreso
+      var pf=function(f){ var q=String(f||'').split('/'); return q.length>=3?new Date(+q[2],+q[1]-1,+q[0]):null; };
+      var entradas=movs.filter(function(m){ return (+m.v||0)>0 && !m._marca && /^(ingreso|transf|interno|traslado)$/.test(m.t||'') && !/alzak|bolsillo|fondo de invers/i.test(m.d||''); });
+      movs.forEach(function(sal){ var v=+sal.v||0; if(v>=0||sal._devol) return; if(!/^(egreso|transf|interno)$/.test(sal.t||'')) return;
+        var ds=pf(sal.f); if(!ds) return;
+        for(var i=0;i<entradas.length;i++){ var en=entradas[i]; if(en._devol) continue; if(Math.abs((+en.v)+v)>1) continue; var de=pf(en.f); if(!de) continue; var dd=(de-ds)/86400000; if(dd<0||dd>5) continue;
+          sal._devol=true; en._devol=true; sal._tOrig2=sal.t; en._tOrig2=en.t; sal.t='devolucion'; en.t='devolucion'; sal._acreedor='rechazado · devuelto '+en.f; en._acreedor='devolución de salida '+sal.f; break; }
       });
     });
   });
@@ -31755,7 +31763,7 @@ function cerrarDIAN() {
 
 <script>
 // ── Indicador de última sincronización ──────────────────────────
-var ALZAK_BUILD = 'v16dic-1700';
+var ALZAK_BUILD = 'v16dic-1730';
 
 
 function alzakActualizarIndicadorSync() {

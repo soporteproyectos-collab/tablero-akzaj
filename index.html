@@ -6387,8 +6387,10 @@ function egrCalcularCruce(anio){
         var esTarj=/pago tarjeta|tarjeta de cr|pago tc/i.test(dsc);                 // pago de la tarjeta de crédito
         var esACH=esTarj||/debito autorizado|d[ée]bito autom/i.test(dsc);          // débito automático: pago normal, pero admite tolerancia si cruza con una cuota TC
         // propio = salida hacia una cuenta de ALZAK (traslado, bolsillo, fondo de inversión); nunca es un pago a tercero
-        var propio=!esTarj&&(mv.t==='traslado'||mv.t==='interno'||mv.t==='fondo'||/alzak|bolsillo|fondo de invers|cuenta propia|traslado/i.test(dsc));
-        bank.push({banco:b[0],f:mv.f,d:d,v:Math.abs(v),desc:dsc,t:mv.t,used:false,propio:propio,esTarj:esTarj,esCom:/comisi[oó]n/i.test(dsc),esACH:esACH}); });
+        var propio=!esTarj&&(mv.t==='traslado'||mv.t==='interno'||mv.t==='fondo'||/alzak|bolsillo|fondo de invers|cuenta propia|traslado|fondos comunes/i.test(dsc));
+        // neutro = el extracto no dice a quién fue (sin descripción, "por verificar", "transferencia virtual"): puede ser pago o traslado
+        var neutro=!propio&&!esTarj&&(!dsc.trim()||/por verificar|^transferencia( cta suc)? virtual\s*$|^transferencia virtual/i.test(dsc));
+        bank.push({banco:b[0],f:mv.f,d:d,v:Math.abs(v),desc:dsc,t:mv.t,used:false,propio:propio,neutro:neutro,esTarj:esTarj,esCom:/comisi[oó]n/i.test(dsc),esACH:esACH}); });
     });
   });
   var sheet=[];
@@ -6416,7 +6418,7 @@ function egrCalcularCruce(anio){
       for(var i=0;i<bank.length;i++){ var b=bank[i]; if(b.used) continue;
         if(opts.mismoBanco&&b.banco!==sr.banco) continue; if(!opts.mismoBanco&&b.banco===sr.banco) continue;
         // Compatibilidad: traslado del Sheet ↔ salida propia del banco; pago normal ↔ salida normal; cuota TC ↔ pago de tarjeta
-        if(sr.esReemb){ if(b.propio) continue; } else if(sr.esTr){ if(!b.propio) continue; } else if(tc){ if(b.propio) continue; } else { if(b.propio||b.esTarj) continue; }
+        if(sr.esReemb){ if(b.propio) continue; } else if(sr.esTr){ if(!b.propio&&!b.neutro) continue; } else if(tc){ if(b.propio) continue; } else { if(b.propio||b.esTarj) continue; }
         var dias=opts.dias(sr,b); var tol=TOL; if(opts.tcFlex&&tc&&b.esACH) tol=Math.max(TOL,sr.v*0.30); if(opts.exacto) tol=1;
         if(Math.abs(b.v-sr.v)>tol) continue; var dd=Math.abs((b.d-sr.d)/86400000); if(dd>dias) continue;
         // Desempate por nombre: si la descripción del banco contiene el apellido/nombre del beneficiario, esa pareja gana
@@ -31747,7 +31749,7 @@ function cerrarDIAN() {
 
 <script>
 // ── Indicador de última sincronización ──────────────────────────
-var ALZAK_BUILD = 'v16dic-1615';
+var ALZAK_BUILD = 'v16dic-1630';
 
 
 function alzakActualizarIndicadorSync() {

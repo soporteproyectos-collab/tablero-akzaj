@@ -6384,10 +6384,11 @@ function egrCalcularCruce(anio){
         var dsc=mv.d||'';
         if(/^\s*(gravamen|gmf|4x1000|4 x 1000)/i.test(dsc)&&!/reclasificado/i.test(dsc)) return;
         var d=_cxFecha(mv.f); if(!d||String(d.getFullYear())!==String(anio)) return;
-        var esTarj=/tarjeta de cr|pago tc|debito autorizado|d[ée]bito autom/i.test(dsc);
+        var esTarj=/pago tarjeta|tarjeta de cr|pago tc/i.test(dsc);                 // pago de la tarjeta de crédito
+        var esACH=esTarj||/debito autorizado|d[ée]bito autom/i.test(dsc);          // débito automático: pago normal, pero admite tolerancia si cruza con una cuota TC
         // propio = salida hacia una cuenta de ALZAK (traslado, bolsillo, fondo de inversión); nunca es un pago a tercero
         var propio=!esTarj&&(mv.t==='traslado'||mv.t==='interno'||mv.t==='fondo'||/alzak|bolsillo|fondo de invers|cuenta propia|traslado/i.test(dsc));
-        bank.push({banco:b[0],f:mv.f,d:d,v:Math.abs(v),desc:dsc,t:mv.t,used:false,propio:propio,esTarj:esTarj,esCom:/comisi[oó]n/i.test(dsc),esACH:esTarj}); });
+        bank.push({banco:b[0],f:mv.f,d:d,v:Math.abs(v),desc:dsc,t:mv.t,used:false,propio:propio,esTarj:esTarj,esCom:/comisi[oó]n/i.test(dsc),esACH:esACH}); });
     });
   });
   var sheet=[];
@@ -31746,7 +31747,7 @@ function cerrarDIAN() {
 
 <script>
 // ── Indicador de última sincronización ──────────────────────────
-var ALZAK_BUILD = 'v16dic-1545';
+var ALZAK_BUILD = 'v16dic-1615';
 
 
 function alzakActualizarIndicadorSync() {
